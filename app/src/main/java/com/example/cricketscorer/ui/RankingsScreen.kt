@@ -1,117 +1,120 @@
 package com.example.cricketscorer.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.cricketscorer.stats.PlayerStatsCalculator
+import com.example.cricketscorer.stats.PlayerStatsCalculator.PlayerCareerStats
 import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
 
+private val MinInnings = listOf(1, 3, 5, 10)
+
 /**
- * req: "show the list of players by their ranking based on batting and bowling performance
- * separately. In Batters tab show who scored more runs with better strike rate and in Bowlers
- * tab show who took more wickets with better economy and average, just like we do it in
- * international cricket."
- *
- * Players are identified by name + team, so two players with the same name in different
- * teams are listed separately (each with their own team). Long-press / the merge icon lets
- * misspelt duplicates be combined (see [PlayerMergeScaffold]).
+ * Stats tab: best batters (runs, then strike rate), best bowlers (wickets, then economy), and
+ * everyone from A to Z. Two players with the same name in different teams are listed separately.
  */
 @Composable
 fun RankingsScreen(
     viewModel: PlayerStatsViewModel,
-    onNavigateBack: () -> Unit,
-    onOpenPlayer: (name: String, team: String) -> Unit = { _, _ -> }
+    onOpenPlayer: (name: String, team: String) -> Unit,
+    onOpenProfiles: () -> Unit,
+    onOpenDashboard: () -> Unit
 ) {
     val players by viewModel.players.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
+    val loading by viewModel.isLoading.collectAsState()
     val mergeMode by viewModel.mergeMode.collectAsState()
-    val selectedKeys by viewModel.selectedKeys.collectAsState()
+    val selected by viewModel.selectedKeys.collectAsState()
     val canMerge by viewModel.canMerge.collectAsState()
-    // Collected so "Revert merge" buttons refresh as soon as merges change.
+    // Collected so "Split again" shows as soon as merges change.
     val merges by viewModel.merges.collectAsState()
-    var tabIndex by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var minInnings by rememberSaveable { mutableIntStateOf(1) }
 
-    val batters = remember(players) {
-        players.filter { it.batting.innings > 0 }
-            .sortedWith(compareByDescending<PlayerStatsCalculator.PlayerCareerStats> { it.batting.runs }
-                .thenByDescending { it.batting.strikeRate })
+    fun found(p: PlayerCareerStats) = search.isBlank() || p.playerName.contains(search.trim(), true) || p.teams.any { it.contains(search.trim(), true) }
+    val batters = remember(players, search, minInnings) {
+        players.filter { it.batting.innings >= minInnings && found(it) }
+            .sortedWith(compareByDescending<PlayerCareerStats> { it.batting.runs }.thenByDescending { it.batting.strikeRate })
     }
-    val bowlers = remember(players) {
-        players.filter { it.bowling.wickets > 0 || it.bowling.ballsBowled > 0 }
+    val bowlers = remember(players, search, minInnings) {
+        players.filter { (it.bowling.wickets > 0 || it.bowling.ballsBowled > 0) && it.bowling.inningsBowled >= minInnings && found(it) }
             .sortedWith(
-                compareByDescending<PlayerStatsCalculator.PlayerCareerStats> { it.bowling.wickets }
-                    .thenBy { it.bowling.economy ?: Double.MAX_VALUE }
-                    .thenBy { it.bowling.average ?: Double.MAX_VALUE }
+                compareByDescending<PlayerCareerStats> { it.bowling.wickets }
+                    .thenBy { it.bowling.economy ?: Double.MAX_VALUE }.thenBy { it.bowling.average ?: Double.MAX_VALUE }
             )
     }
+    val everyone = remember(players, search) { players.filter { found(it) }.sortedBy { it.playerName.lowercase() } }
 
-    PlayerMergeScaffold(title = "Rankings", viewModel = viewModel, onNavigateBack = onNavigateBack) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TabRow(selectedTabIndex = tabIndex) {
-                Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Batters") })
-                Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Bowlers") })
+    PlayerMergeScaffold(title = "Stats", viewModel = viewModel) {
+        Column(Modifier.fillMaxSize()) {
+            if (!mergeMode) Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onOpenDashboard, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Team dashboard") }
+                OutlinedButton(onClick = onOpenProfiles, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Player profiles") }
             }
-
-            SwipeTabs(selected = tabIndex, count = 2, onSelect = { tabIndex = it }) { page ->
-                val list = if (page == 0) batters else bowlers
-
+            SegmentTabs(listOf("Batters", "Bowlers", "All players"), tab, { tab = it })
+            SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }) { page ->
+                val list = when (page) { 0 -> batters; 1 -> bowlers; else -> everyone }
                 when {
-                    isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                    list.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (page == 0) "No batting innings recorded yet." else "No bowling recorded yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    loading -> LoadingRows(count = 8, rowHeight = 64)
+                    players.isEmpty() -> EmptyState(Icons.Default.Leaderboard, "No stats yet", "Players show here once a match has been scored.")
                     else -> LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)
+                        Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = PagePadding, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        item(key = "tools") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    search, { search = it }, placeholder = { Text("Search player or team") }, singleLine = true,
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, modifier = Modifier.fillMaxWidth()
+                                )
+                                if (page < 2) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    QuietText("Innings", Modifier.padding(end = 4.dp))
+                                    MinInnings.forEach { n -> Pill(if (n == 1) "All" else "$n+", minInnings == n) { minInnings = n } }
+                                }
+                            }
+                        }
+                        if (list.isEmpty()) item(key = "none") { QuietText("Nobody fits this choice.", Modifier.padding(vertical = 12.dp)) }
                         itemsIndexed(list, key = { _, p -> p.playerKey }) { index, player ->
+                            val rank = if (page < 2) index + 1 else null
                             SelectablePlayerCard(
-                                player = player,
-                                mergeMode = mergeMode,
-                                isSelected = player.playerKey in selectedKeys,
-                                onToggle = { viewModel.toggleSelection(it) },
-                                onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) {
-                                    { viewModel.revertPlayer(player) }
-                                } else null,
-                                onOpen = { onOpenPlayer(player.playerName, player.team) }
-                            ) {
-                                if (page == 0) {
-                                    BatterRankingRow(rank = index + 1, player = player)
-                                } else {
-                                    BowlerRankingRow(rank = index + 1, player = player)
+                                player, mergeMode, player.playerKey in selected, onToggle = { viewModel.toggleSelection(it) },
+                                onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) ({ viewModel.revertPlayer(player) }) else null,
+                                onOpen = { onOpenPlayer(player.playerName, player.team) },
+                                top = rank == 1 && search.isBlank() && !mergeMode
+                            ) { quiet ->
+                                when (page) {
+                                    0 -> StatLine(rank, player, quiet, "${player.batting.runs}", "runs", battingFigures(player))
+                                    1 -> StatLine(rank, player, quiet, "${player.bowling.wickets}", "wickets", bowlingFigures(player))
+                                    else -> StatLine(null, player, quiet, "${player.matches}", if (player.matches == 1) "match" else "matches", allFigures(player))
                                 }
                             }
                         }
@@ -122,58 +125,52 @@ fun RankingsScreen(
     }
 }
 
-@Composable
-private fun RankBadge(rank: Int) {
-    Box(
-        modifier = Modifier.width(28.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            "$rank",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+private fun one(value: Double?) = value?.let { formatDecimal(it) } ?: "-"
+
+private fun battingFigures(p: PlayerCareerStats): List<Pair<String, String>> = p.batting.let { b ->
+    listOf(
+        "Inns" to "${b.innings}", "Avg" to one(b.average), "SR" to one(b.strikeRate),
+        "Best" to "${b.highScore}${if (b.highScoreNotOut) "*" else ""}", "4s/6s" to "${b.fours}/${b.sixes}"
+    )
 }
 
+private fun bowlingFigures(p: PlayerCareerStats): List<Pair<String, String>> = p.bowling.let { b ->
+    listOf("Inns" to "${b.inningsBowled}", "Overs" to b.overs, "Econ" to one(b.economy), "Avg" to one(b.average), "Best" to (b.bestFigures?.toString() ?: "-"))
+}
+
+private fun allFigures(p: PlayerCareerStats): List<Pair<String, String>> = listOf(
+    "Runs" to "${p.batting.runs}", "SR" to one(p.batting.strikeRate), "Wkts" to "${p.bowling.wickets}",
+    "Econ" to one(p.bowling.economy), "Catches" to "${p.fielding.catches}"
+)
+
+/** Rank, name, the number that counts, and five small figures below. */
 @Composable
-private fun BatterRankingRow(rank: Int, player: PlayerStatsCalculator.PlayerCareerStats) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        RankBadge(rank)
-        Box(modifier = Modifier.weight(1f)) { PlayerNameBlock(player) }
-        Column(horizontalAlignment = Alignment.End) {
-            Text("${player.batting.runs} runs", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "SR ${formatDecimal(player.batting.strikeRate)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+private fun StatLine(
+    rank: Int?, player: PlayerCareerStats, quiet: androidx.compose.ui.graphics.Color,
+    value: String, unit: String, figures: List<Pair<String, String>>
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (rank != null) Text("$rank", Modifier.width(34.dp), style = MaterialTheme.typography.headlineSmall, color = quiet)
+            Column(Modifier.weight(1f)) {
+                Text(player.playerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (player.teams.isNotEmpty()) Text(player.teams.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (player.mergedNames.isNotEmpty()) Text(
+                    "Also: " + player.mergedNames.sorted().joinToString(", "), style = MaterialTheme.typography.labelSmall, color = quiet
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(value, style = MaterialTheme.typography.displaySmall)
+                Text(unit, style = MaterialTheme.typography.labelSmall, color = quiet)
+            }
         }
-    }
-}
-
-@Composable
-private fun BowlerRankingRow(rank: Int, player: PlayerStatsCalculator.PlayerCareerStats) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        RankBadge(rank)
-        Box(modifier = Modifier.weight(1f)) { PlayerNameBlock(player) }
-        Column(horizontalAlignment = Alignment.End) {
-            Text("${player.bowling.wickets} wkts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "Econ ${player.bowling.economy?.let { formatDecimal(it) } ?: "-"} • " +
-                    "Avg ${player.bowling.average?.let { formatDecimal(it) } ?: "-"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(Modifier.fillMaxWidth()) {
+            figures.forEach { (label, figure) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(figure, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center)
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = quiet, maxLines = 1)
+                }
+            }
         }
     }
 }

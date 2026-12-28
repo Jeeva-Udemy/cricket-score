@@ -1,5 +1,8 @@
 package com.example.cricketscorer.viewmodel
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -75,9 +78,12 @@ class OverallDashboardViewModel(
         }
     }
 
+    private var computeJob: Job? = null
+
     fun selectDay(dayKey: String?) {
         _selectedDay.value = dayKey
-        recompute()
+        computeJob?.cancel()
+        computeJob = viewModelScope.launch { recompute() }
     }
 
     private suspend fun reload() {
@@ -86,25 +92,37 @@ class OverallDashboardViewModel(
         recompute()
     }
 
-    private fun recompute() {
+    private class Result(
+        val days: List<DayOption>, val day: String?, val data: OverallDashboardCalculator.DashboardData
+    )
+
+    /** Adds everything up off the main thread, so the page keeps scrolling meanwhile. */
+    private suspend fun recompute() {
         val snap = snapshot ?: return
-        val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val labelFmt = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
-        val byDay = snap.matches.groupBy { keyFmt.format(Date(it.createdAt)) }
-        _days.value = byDay.entries
-            .sortedByDescending { it.key }
-            .map { (k, list) -> DayOption(k, labelFmt.format(Date(list.first().createdAt)), list.size) }
+        val wantedDay = _selectedDay.value
+        val mergeRows = merges
+        val result = withContext(Dispatchers.Default) {
+            val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val labelFmt = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
+            val byDay = snap.matches.groupBy { keyFmt.format(Date(it.createdAt)) }
+            val days = byDay.entries
+                .sortedByDescending { it.key }
+                .map { (k, list) -> DayOption(k, labelFmt.format(Date(list.first().createdAt)), list.size) }
 
-        // A day that no longer has any match (e.g. all deleted) falls back to "All matches".
-        val day = _selectedDay.value?.takeIf { it in byDay }
-        if (day != _selectedDay.value) _selectedDay.value = day
-
-        val matches = if (day == null) snap.matches else byDay[day].orEmpty()
-        val ids = matches.map { it.matchId }.toSet()
-        val innings = snap.innings.filter { it.matchId in ids }
-        val inningsIds = innings.map { it.inningsId }.toSet()
-        val balls = snap.ballEvents.filter { it.inningsId in inningsIds }
-        _data.value = OverallDashboardCalculator.compute(matches, innings, balls, merges, snap.lineups)
+            // A day that no longer has any match (e.g. all deleted) falls back to "All matches".
+            val day = wantedDay?.takeIf { it in byDay }
+            val matches = if (day == null) snap.matches else byDay[day].orEmpty()
+            val ids = matches.map { it.matchId }.toSet()
+            val innings = snap.innings.filter { it.matchId in ids }
+            val inningsIds = innings.map { it.inningsId }.toSet()
+            val balls = snap.ballEvents.filter { it.inningsId in inningsIds }
+            Result(days, day, OverallDashboardCalculator.compute(matches, innings, balls, mergeRows, snap.lineups))
+        }
+        // Another day was picked while this was being worked out: that run shows its own numbers.
+        if (_selectedDay.value != wantedDay) return
+        _days.value = result.days
+        _selectedDay.value = result.day
+        _data.value = result.data
         _loading.value = false
     }
 }

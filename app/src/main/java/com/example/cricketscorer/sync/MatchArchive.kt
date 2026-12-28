@@ -1,5 +1,7 @@
 package com.example.cricketscorer.sync
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.os.Build
 import com.example.cricketscorer.backup.BackupSerializer
 import com.example.cricketscorer.data.BackupSnapshot
@@ -189,7 +191,8 @@ object MatchArchive {
             onUpdate(snap.documents.mapNotNull { it.toEntry() }.sortedByDescending { it.createdAt })
         }
 
-    suspend fun fetch(key: String): BackupSnapshot? = payload(key)?.let { BackupSerializer.fromJson(it) }
+    suspend fun fetch(key: String): BackupSnapshot? =
+        payload(key)?.let { json -> withContext(Dispatchers.Default) { BackupSerializer.fromJson(json) } }
 
     /** The full match as JSON, exactly as stored. */
     suspend fun payload(key: String): String? = data().document(key).get().await().getString("payload")

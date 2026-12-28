@@ -1,11 +1,17 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,12 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +29,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -77,22 +77,9 @@ fun MatchDashboardScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Match Dashboard") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.load(matchId, force = true) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-                    }
-                    IconButton(onClick = { share(preferWhatsApp = false) }, enabled = state.image != null) {
-                        Icon(Icons.Default.Share, contentDescription = "Share")
-                    }
-                }
-            )
+            ScreenBar("Match summary", onBack = onNavigateBack, actions = {
+                IconButton(onClick = { viewModel.load(matchId, force = true) }) { Icon(Icons.Default.Refresh, contentDescription = "Draw again") }
+            })
         },
         bottomBar = {
             if (state.image != null) {
@@ -101,16 +88,8 @@ fun MatchDashboardScreen(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Button(
-                            onClick = { share(preferWhatsApp = true) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366))
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("WhatsApp")
-                        }
-                        OutlinedButton(onClick = { share(preferWhatsApp = false) }, modifier = Modifier.weight(1f)) {
+                        WhatsAppButton(onClick = { share(preferWhatsApp = true) }, modifier = Modifier.weight(1.4f))
+                        OutlinedButton(onClick = { share(preferWhatsApp = false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text("Other apps")
                         }
                     }
@@ -120,7 +99,7 @@ fun MatchDashboardScreen(
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             when {
-                state.isLoading -> CircularProgressIndicator(modifier = Modifier.padding(32.dp))
+                state.isLoading -> LoadingRows(count = 4, rowHeight = 150)
                 state.error != null -> Text(
                     state.error ?: "",
                     color = MaterialTheme.colorScheme.error,
@@ -129,12 +108,17 @@ fun MatchDashboardScreen(
                 state.image != null -> Column(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 ) {
+                    // Tap to read the small figures at double size, then drag sideways.
+                    var zoomed by rememberSaveable { mutableStateOf(false) }
+                    val side = rememberScrollState()
+                    BoxWithConstraints(Modifier.fillMaxWidth()) { val page = maxWidth; Row(Modifier.horizontalScroll(side)) {
                     Image(
                         bitmap = state.image!!.asImageBitmap(),
                         contentDescription = "Match summary image",
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.width(if (zoomed) page * 2 else page).clickable(onClickLabel = "Zoom") { zoomed = !zoomed }
                     )
+                    } }
                 }
             }
         }

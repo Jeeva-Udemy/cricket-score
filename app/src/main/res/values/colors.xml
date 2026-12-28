@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="cricket_green">#1B5E20</color>
-    <color name="cricket_background">#FFFFFF</color>
+    <!-- Window colours shown before Compose draws. Keep in step with ui/theme/WicktTheme.kt. -->
+    <color name="wickt_primary">#1A3636</color>
+    <color name="wickt_background">#F3F8F7</color>
 </resources>

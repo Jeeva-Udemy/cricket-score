@@ -42,6 +42,18 @@ android {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The build people install. Compose runs much slower in a debug build. Signed with the
+        // same keystore, so it installs over the older debug builds (matches are kept) and Google
+        // sign-in keeps working.
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+            // Shrinking stays off: Firestore, Drive and Room need keep rules tested on a phone first.
+            isMinifyEnabled = false
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 
     buildFeatures {

@@ -1,5 +1,6 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +15,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SportsCricket
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -58,20 +58,18 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
         )
         Text("Welcome to Wickt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Log in with your details. Your team's matches and squads appear once you're in.",
+            "Your mobile number links this phone to your team. Its matches and teams appear once you're in.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
         UserDetailsForm(form = form, onChange = { form = it })
-        Button(
-            onClick = { viewModel.login(form.name, form.mobile, form.email, onLoggedIn) },
+        WideButton(
+            if (working) "Logging in…" else "Log in",
             enabled = !working && userDetailsValid(form),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (working) "Logging in…" else "Log in")
-        }
+            onClick = { viewModel.login(form.name, form.mobile, form.email, onLoggedIn) }
+        )
     }
 }
 
@@ -87,40 +85,33 @@ internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProf
         OutlinedTextField(
             value = form.name,
             onValueChange = { onChange(form.copy(name = capitalizeFirstLetter(it))) },
-            label = { Text("Your name *") },
+            label = { Text("Your name") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = form.mobile,
             onValueChange = { onChange(form.copy(mobile = it)) },
-            label = { Text("Mobile number *") },
+            label = { Text("Mobile number") },
+            prefix = { Text("+91 ") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
             isError = mobileWrong,
+            supportingText = { Text(if (mobileWrong) "Enter a 10-digit mobile number" else "Your team finds you by this number") },
             modifier = Modifier.fillMaxWidth()
         )
-        if (mobileWrong) FormHint("Enter a 10-digit mobile number.")
         OutlinedTextField(
             value = form.email,
             onValueChange = { onChange(form.copy(email = it.trim())) },
-            label = { Text("Gmail / email *") },
+            label = { Text("Email") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
             isError = emailWrong,
+            supportingText = {
+                Text(if (emailWrong) "Enter a full address, like name@gmail.com" else "New versions of the app are sent here. Use this phone's Google account.")
+            },
             modifier = Modifier.fillMaxWidth()
         )
-        if (emailWrong) FormHint("Enter a full email address, like name@gmail.com.")
-        Text(
-            "Use the Google account on this phone — new versions of the app are sent to it.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
-}
-
-@Composable
-private fun FormHint(text: String) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
 }

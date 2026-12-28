@@ -1,15 +1,16 @@
 name: Build APK
 
-# Runs on every push to main and can also be triggered manually from the
-# Actions tab ("Run workflow" button).
+# Runs on every push to main or test, and by hand from the Actions tab ("Run workflow").
+# Only main reaches people: the web page download and the testers. A build of any other branch
+# is just a file under the run's "Artifacts", to try on your own phone first.
 #
 # If the FIREBASE_APP_ID and FIREBASE_SERVICE_ACCOUNT secrets are set (see README →
-# "Automatic app updates"), every build is also sent to Firebase App Distribution: everyone
+# "Automatic app updates"), every build of main is also sent to Firebase App Distribution: everyone
 # who entered their email in the app is added as a tester and gets the new version by
 # email / the Firebase App Tester app.
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "test" ]
   workflow_dispatch:
 
 jobs:
@@ -39,14 +40,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build release APK
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cricket-scorer-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: cricket-scorer-apk
+          path: app/build/outputs/apk/release/*.apk
 
       # The web page's "Get the app" button downloads
       # https://github.com/<repo>/releases/latest/download/Wickt.apk — always the newest release,
@@ -57,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ github.event.head_commit.message }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Wickt.apk
+          cp app/build/outputs/apk/release/app-release.apk Wickt.apk
           TAG="v1.0.${VERSION_CODE}"
           # "Re-run" of the same build: replace the file instead of failing.
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -67,13 +68,13 @@ jobs:
           fi
 
       - name: Set up Node (Firebase App Distribution)
-        if: env.FIREBASE_APP_ID != '' && env.FIREBASE_SERVICE_ACCOUNT != ''
+        if: github.ref == 'refs/heads/main' && env.FIREBASE_APP_ID != '' && env.FIREBASE_SERVICE_ACCOUNT != ''
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
       - name: Send build to testers (Firebase App Distribution)
-        if: env.FIREBASE_APP_ID != '' && env.FIREBASE_SERVICE_ACCOUNT != ''
+        if: github.ref == 'refs/heads/main' && env.FIREBASE_APP_ID != '' && env.FIREBASE_SERVICE_ACCOUNT != ''
         env:
           RELEASE_NOTES: ${{ github.event.head_commit.message }}
         run: |
@@ -92,7 +93,7 @@ jobs:
           fi
 
           # 2. Upload this build; Firebase emails/notifies every tester in the group.
-          npx firebase appdistribution:distribute app/build/outputs/apk/debug/app-debug.apk \
+          npx firebase appdistribution:distribute app/build/outputs/apk/release/app-release.apk \
             --app "$FIREBASE_APP_ID" --groups team --project "$PROJECT_ID" \
             --release-notes "Build ${VERSION_CODE}: ${RELEASE_NOTES:-update}"
 

@@ -1,16 +1,16 @@
 # Cricket Scorer (Jetpack Compose + MVVM + Room)
 
 ## Building the APK with no local Android Studio (GitHub Actions)
-This repo includes `.github/workflows/build-apk.yml`, which builds a debug
-APK on GitHub's servers every time you push to `main` — you never need
+This repo includes `.github/workflows/build-apk.yml`, which builds a release
+APK on GitHub's servers every time you push to `main` or `test` — you never need
 Android Studio or the SDK installed locally.
 
 1. Push this project to your GitHub repo (see commands below).
 2. Go to your repo → **Actions** tab. The "Build APK" workflow starts
    automatically (or click **Run workflow** to trigger it manually).
 3. When it finishes (green check), click into the run → scroll to
-   **Artifacts** → download `cricket-scorer-debug-apk`. That's a zip
-   containing `app-debug.apk` — copy it to your phone and install it
+   **Artifacts** → download `cricket-scorer-apk`. That's a zip
+   containing `app-release.apk` — copy it to your phone and install it
    (enable "install from unknown sources" if prompted).
 
 ### Pushing this code to your repo
@@ -35,6 +35,8 @@ Notes:
   `repo` scope, and paste it in place of the password), or push over SSH if
   you have an SSH key set up.
 - Every subsequent push to `main` will re-trigger the build automatically.
+- **Try changes first:** push to `test`. That builds the APK but sends it to nobody. Merge into
+  `main` when it works; that updates the web page download and all testers.
 
 ## One-time setup: Google Sign-In for Backup & Resync
 The "Backup & Resync" feature signs the user into Google and reads/writes a single
@@ -44,7 +46,7 @@ file in their Drive "App Data" folder. Google matches sign-in attempts against a
 exist (or doesn't match), sign-in fails with `DEVELOPER_ERROR`, which is what you
 were seeing.
 
-This repo now signs every debug build (locally and in GitHub Actions) with a fixed,
+This repo now signs every build, debug and release (locally and in GitHub Actions) with a fixed,
 committed keystore at `app/debug.keystore`, so the fingerprint below is permanent —
 it will never change between builds or machines. You only need to register it once:
 
@@ -134,6 +136,14 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **New look ("Nordic Ice / Mint")** — all colours, light and dark, are in `ui/theme/WicktTheme.kt`
+  and shared parts in `ui/WicktComponents.kt`. My account → Appearance: Same as phone / Light / Dark.
+- **Four tabs at the bottom: Home, Matches, Stats, Teams.** Everything else moved: Share Data,
+  Player profiles and Backup are in My account (top right on Home); the team dashboard is in Stats.
+- **Match setup in 4 steps**, a new scoring page with Undo and Swap strike. Every wicket
+  asks who comes in next; on the wicket that ends the innings it can be left empty. An empty penalty box no longer adds 5 runs.
+- **Faster** — release build instead of debug, short page changes, statistics and cloud data worked
+  out away from the screen, live matches only followed while Home or Live Match is open.
 - **"Who's playing?"** — asked when a match starts, and behind the people icon of every match (web
   page: match > Players, Admin). Matches count for everyone in the selected team, also those who
   only field. Starts with who played earlier that day; a match without a selected team uses that

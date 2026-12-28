@@ -6,7 +6,7 @@
          MainActivity handles all in-app theming; this is just the window
          theme used before Compose content is drawn. -->
     <style name="Theme.CricketScorer" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">@color/cricket_green</item>
-        <item name="android:windowBackground">@color/cricket_background</item>
+        <item name="android:colorPrimary">@color/wickt_primary</item>
+        <item name="android:windowBackground">@color/wickt_background</item>
     </style>
 </resources>

@@ -1,152 +1,155 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.data.TeamRole
+import com.example.cricketscorer.ui.theme.ThemeMode
+import com.example.cricketscorer.ui.theme.ThemeStore
 import com.example.cricketscorer.viewmodel.TeamViewModel
 
-/** Profile icon on Home: who is logged in on this phone, edit those details, log out. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Who is logged in on this phone, and everything about the app itself. */
 @Composable
 fun AccountScreen(
     viewModel: TeamViewModel,
     onNavigateBack: () -> Unit,
     onOpenPlayerProfiles: () -> Unit,
+    onOpenShareData: () -> Unit,
+    onOpenBackup: () -> Unit,
     onLogout: () -> Unit
 ) {
     val state by viewModel.state.collectAsState()
-    var editing by remember { mutableStateOf(false) }
-    var confirmLogout by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var confirmLogout by rememberSaveable { mutableStateOf(false) }
+    var adminLogin by rememberSaveable { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("My account") },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            }
-        )
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                Icons.Default.AccountCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(88.dp)
-            )
-            Text(state.profile.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DetailRow("Name", state.profile.name)
-                    Divider()
-                    DetailRow("Mobile number", state.profile.mobile)
-                    Divider()
-                    DetailRow("Email", state.profile.email)
-                    // As on Share Data: roles are only shown to Admins.
-                    if (state.role == TeamRole.ADMIN) {
-                        Divider()
-                        DetailRow("Access", if (state.isRootAdmin) "Admin (root login)" else "Admin")
-                    }
-                }
-            }
-            OutlinedButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) { Text("Edit login details") }
-            OutlinedButton(onClick = onOpenPlayerProfiles, modifier = Modifier.fillMaxWidth()) {
-                Text("Player profiles (photo and career)")
-            }
-            Button(
-                onClick = { confirmLogout = true },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Log out") }
+    LaunchedEffect(state.message, state.error) {
+        (state.error ?: state.message)?.let {
+            snackbar.showSnackbar(it)
+            viewModel.clearMessages()
         }
     }
 
-    if (editing) {
-        ProfileDialog(
-            title = "Login details",
-            initial = state.profile,
-            dismissLabel = "Cancel",
-            onSave = { n, m, e ->
-                viewModel.saveProfile(n, m, e)
-                editing = false
-            },
-            onDismiss = { editing = false }
-        )
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { ScreenBar("My account", onBack = onNavigateBack) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(PagePadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            WicktCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Initials(state.profile.name.ifBlank { "?" }, 64)
+                    Column(Modifier.weight(1f)) {
+                        Text(state.profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        QuietText(state.profile.mobile.ifBlank { "Mobile number not set" })
+                        QuietText(state.profile.email.ifBlank { "Email not set" })
+                    }
+                    // Roles are only shown to Admins.
+                    if (state.role == TeamRole.ADMIN) Tag("Admin")
+                }
+                OutlinedButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit login details") }
+            }
+            WicktCard(padding = PaddingValues(vertical = 4.dp)) {
+                LinkRow("Team and shared data", "Members, sync, send as a file", onOpenShareData)
+                Line()
+                LinkRow("Backup and restore", "Google Drive", onOpenBackup)
+                Line()
+                LinkRow("Player profiles", "Photos and details", onOpenPlayerProfiles)
+            }
+            WicktCard {
+                Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                ThemeMode.entries.forEach { m -> ChoiceRow(m.label, ThemeStore.mode == m, onClick = { ThemeStore.set(context, m) }) }
+            }
+            OutlinedButton(
+                onClick = { confirmLogout = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Log out") }
+            if (state.isRootAdmin) TextButton(onClick = { viewModel.adminLogout() }, modifier = Modifier.fillMaxWidth()) { Text("Leave Admin mode") }
+            else if (state.role != TeamRole.ADMIN) TextButton(onClick = { adminLogin = true }, modifier = Modifier.fillMaxWidth()) { Text("Admin login") }
+        }
     }
 
-    if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text("Log out?") },
-            text = {
-                Text("You'll need your name, mobile number and email to log in again. The matches and teams on this phone stay here.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmLogout = false
-                        viewModel.logout()
-                        onLogout()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Log out") }
-            },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } }
-        )
+    if (editing) ProfileDialog("Login details", state.profile, onDismiss = { editing = false }) { n, m, e ->
+        viewModel.saveProfile(n, m, e)
+        editing = false
+    }
+    if (adminLogin) AdminLoginDialog(onLogin = { u, p -> if (viewModel.adminLogin(u, p)) adminLogin = false }, onDismiss = { adminLogin = false })
+    if (confirmLogout) ConfirmDialog(
+        "Log out?", "You need your name, mobile number and email to log in again. The matches and teams on this phone stay here.",
+        confirm = "Log out", danger = true, onDismiss = { confirmLogout = false },
+        onConfirm = { confirmLogout = false; viewModel.logout(); onLogout() }
+    )
+}
+
+@Composable
+private fun Line() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+@Composable
+private fun LinkRow(title: String, detail: String, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        QuietText(detail)
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            value.ifBlank { "Not set" },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1.6f)
-        )
-    }
+private fun AdminLoginDialog(onLogin: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var user by rememberSaveable { mutableStateOf("") }
+    // Not saved across a rotation: a password should not be written anywhere.
+    var pass by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Admin login") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    pass, { pass = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onLogin(user, pass) }, enabled = user.isNotBlank() && pass.isNotBlank()) { Text("Log in") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

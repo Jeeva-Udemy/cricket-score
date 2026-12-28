@@ -1,57 +1,50 @@
 package com.example.cricketscorer.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.data.RoomStore
@@ -59,427 +52,168 @@ import com.example.cricketscorer.viewmodel.RoomUiState
 import com.example.cricketscorer.viewmodel.RoomsViewModel
 
 /**
- * Rooms screen (req: "Show the Rooms created inside the Rooms instead of showing it in the
- * Home page") — every room this device has created or joined, most recent first. Tapping one
- * opens [RoomDetailScreen], which is where the room's QR code/invite code and the list of
- * matches played inside it live (req: "keep the QR code along with invite code" for the ROOM,
- * not tied to any one match).
+ * Shared matches this phone created or joined, newest first. A shared match has one code for two
+ * phones (one per team), and several matches can be played in it one after another.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoomsScreen(
-    viewModel: RoomsViewModel,
-    onNavigateBack: () -> Unit,
-    onOpenRoom: (roomCode: String) -> Unit
-) {
-    val roomHistory by viewModel.roomHistory.collectAsState()
+fun RoomsScreen(viewModel: RoomsViewModel, onNavigateBack: () -> Unit, onOpenRoom: (roomCode: String) -> Unit) {
+    val rooms by viewModel.roomHistory.collectAsState()
     val roomState by viewModel.roomState.collectAsState()
-    val selectedRoomCodes by viewModel.selectedRoomCodes.collectAsState()
-    val isSelectionMode = selectedRoomCodes.isNotEmpty()
-    var showJoinDialog by remember { mutableStateOf(false) }
-    // req #1: "keep a delete button to select multiple ... rooms at the same time to delete."
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    val selected by viewModel.selectedRoomCodes.collectAsState()
+    var selectMode by rememberSaveable { mutableStateOf(false) }
+    val selecting = selectMode || selected.isNotEmpty()
+    fun stopSelecting() { selectMode = false; viewModel.clearRoomSelection() }
+    BackHandler(enabled = selecting) { stopSelecting() }
+    var joining by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
-    // Jump straight into a room's detail screen once a CREATE/JOIN call this user just made
-    // resolves into InRoom — no reason to make them tap it again from the list they're already
-    // looking at. This must NOT fire just because the ViewModel restores an already-active room
-    // on construction (see RoomsViewModel.restoreActiveRoomIfAny, which runs before this
-    // screen's first composition) — that used to auto-navigate into Room Detail the instant you
-    // opened Rooms while already in a room, silently pushing an extra back-stack entry
-    // ([home, rooms, roomDetail]) the user never chose to visit. Pressing the back arrow then
-    // only returned to the Rooms list they don't remember seeing, not Home — which is exactly
-    // the "back button doesn't get me to Home" symptom this flag fixes: auto-navigation only
-    // ever fires right after this screen itself calls createRoom()/joinRoomByCode() below.
-    var awaitingRoomResult by remember { mutableStateOf(false) }
+    // Opens the shared match only after creating or joining it here, not when the page merely
+    // finds that this phone is already in one: Back would then lead to a page nobody opened.
+    var waiting by remember { mutableStateOf(false) }
     LaunchedEffect(roomState) {
         val inRoom = roomState as? RoomUiState.InRoom ?: return@LaunchedEffect
-        if (awaitingRoomResult) {
-            awaitingRoomResult = false
-            showJoinDialog = false
+        if (waiting) {
+            waiting = false
+            joining = false
             onOpenRoom(inRoom.roomCode)
         }
     }
 
-    Scaffold(
-        topBar = {
-            if (isSelectionMode) {
-                TopAppBar(
-                    title = { Text("${selectedRoomCodes.size} Selected") },
-                    navigationIcon = {
-                        IconButton(onClick = { viewModel.clearRoomSelection() }) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Clear Selection")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { viewModel.selectAllRooms() }) {
-                            Icon(imageVector = Icons.Default.SelectAll, contentDescription = "Select All")
-                        }
-                        IconButton(onClick = { showDeleteConfirmDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Selected",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                )
-            } else {
-                TopAppBar(
-                    title = { Text("Shared Matches") },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        if (roomHistory.isNotEmpty()) {
-                            TextButton(onClick = { viewModel.selectAllRooms() }) {
-                                Text("Select")
-                            }
-                        }
-                    }
-                )
+    Column(Modifier.fillMaxSize()) {
+        if (selecting) SelectionBar(selected.size, onClose = ::stopSelecting) {
+            IconButton(onClick = { viewModel.selectAllRooms() }) { Icon(Icons.Default.SelectAll, contentDescription = "Select all") }
+            IconButton(onClick = { confirmDelete = true }, enabled = selected.isNotEmpty()) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
             }
-        },
-        floatingActionButton = {
-            if (!isSelectionMode) {
-                FloatingActionButton(onClick = {
-                    viewModel.dismissRoomError()
-                    showJoinDialog = true
-                }) {
-                    Icon(Icons.Default.Add, contentDescription = "Create or join a shared match")
-                }
-            }
-        }
-    ) { padding ->
-        if (roomHistory.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+        } else ScreenBar("Shared matches", onBack = onNavigateBack, actions = {
+            if (rooms.isNotEmpty()) MoreMenu(listOf(MenuAction("Select to delete") { selectMode = true }))
+        })
+        Column(Modifier.weight(1f)) {
+            if (rooms.isEmpty()) EmptyState(
+                Icons.Default.GroupAdd, "Score with two phones",
+                "Each team scores on its own phone. Create a shared match here, then join it on the other phone with the code."
+            ) else LazyColumn(
+                Modifier.fillMaxSize(), contentPadding = PaddingValues(PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    Icons.Default.GroupAdd,
-                    contentDescription = null,
-                    modifier = Modifier.width(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "No shared matches yet",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Create a shared match and send its code (or QR) to another phone — you can " +
-                        "then play several matches back-to-back without re-sharing a code.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-        } else {
-            LazyColumn(
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                items(roomHistory, key = { it.roomCode }) { room ->
-                    val isSelected = selectedRoomCodes.contains(room.roomCode)
-                    RoomListCard(
-                        room = room,
-                        isActive = viewModel.isActiveRoom(room.roomCode),
-                        isSelected = isSelected,
-                        isSelectionMode = isSelectionMode,
-                        onClick = {
-                            if (isSelectionMode) {
-                                viewModel.toggleRoomSelection(room.roomCode)
-                            } else {
-                                onOpenRoom(room.roomCode)
-                            }
-                        },
-                        onLongClick = { viewModel.toggleRoomSelection(room.roomCode) },
-                        onCheckedChange = { viewModel.toggleRoomSelection(room.roomCode) }
+                items(rooms, key = { it.roomCode }) { room ->
+                    RoomCard(
+                        room, active = viewModel.isActiveRoom(room.roomCode), selecting = selecting, selected = room.roomCode in selected,
+                        onClick = { if (selecting) viewModel.toggleRoomSelection(room.roomCode) else onOpenRoom(room.roomCode) },
+                        onLongClick = { viewModel.toggleRoomSelection(room.roomCode) }
                     )
                 }
             }
         }
-    }
-
-    if (showJoinDialog) {
-        CreateOrJoinRoomDialog(
-            roomState = roomState,
-            onCreateRoom = {
-                awaitingRoomResult = true
-                viewModel.createRoom()
-            },
-            onJoinRoom = { code ->
-                awaitingRoomResult = true
-                viewModel.joinRoomByCode(code)
-            },
-            onReplace = { code, slot ->
-                awaitingRoomResult = true
-                viewModel.replaceDevice(code, slot)
-            },
-            onDismiss = { showJoinDialog = false },
-            onDismissError = { viewModel.dismissRoomError() }
-        )
-    }
-
-    if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Delete shared match(es)") },
-            text = {
-                Text(
-                    "Are you sure you want to delete ${selectedRoomCodes.size} selected shared match(es)? " +
-                        "Every match played inside them will be deleted too, on this device and " +
-                        "in the cloud. This action cannot be undone."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteRooms(selectedRoomCodes)
-                        showDeleteConfirmDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel")
+        if (!selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp) {
+            Column(Modifier.fillMaxWidth().padding(PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!joining) (roomState as? RoomUiState.Error)?.let { ErrorText(it.message) }
+                val working = roomState is RoomUiState.Working
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { viewModel.dismissRoomError(); joining = true }, enabled = !working, shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                    ) { Text("Join", fontWeight = FontWeight.Bold) }
+                    WideButton(if (working && !joining) "Creating…" else "Create", modifier = Modifier.weight(1f), enabled = !working, onClick = {
+                        waiting = true
+                        viewModel.createRoom()
+                    })
                 }
             }
-        )
+        }
     }
+
+    if (joining) JoinDialog(
+        roomState,
+        onJoin = { waiting = true; viewModel.joinRoomByCode(it) },
+        onReplace = { code, slot -> waiting = true; viewModel.replaceDevice(code, slot) },
+        onDismiss = { joining = false; waiting = false; viewModel.dismissRoomError() }
+    )
+    if (confirmDelete) ConfirmDialog(
+        if (selected.size == 1) "Delete 1 shared match?" else "Delete ${selected.size} shared matches?",
+        "Every match played inside is deleted too, on this phone and online. This can't be undone.",
+        confirm = "Delete", danger = true, onDismiss = { confirmDelete = false },
+        onConfirm = { viewModel.deleteRooms(selected); confirmDelete = false; selectMode = false }
+    )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoomListCard(
-    room: RoomStore.SavedRoom,
-    isActive: Boolean,
-    isSelected: Boolean,
-    isSelectionMode: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onCheckedChange: (Boolean) -> Unit
+private fun RoomCard(
+    room: RoomStore.SavedRoom, active: Boolean, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 6.dp else 2.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isSelectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = onCheckedChange,
-                    modifier = Modifier.padding(end = 12.dp)
+    WicktCard(onClick = onClick, onLongClick = onLongClick, selected = selected) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (selecting) Checkbox(checked = selected, onCheckedChange = null)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (room.myTeam != null && room.otherTeam != null) "${room.myTeam} vs ${room.otherTeam}" else "Shared match ${room.roomCode}",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
                 )
+                QuietText("Code ${room.roomCode}  •  ${formatRelativeTime(room.createdAt)}")
             }
-            Column {
-                Text(
-                    if (room.myTeam != null && room.otherTeam != null) {
-                        "${room.myTeam} vs ${room.otherTeam}"
-                    } else {
-                        "Shared Match ${room.roomCode}"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Code: ${room.roomCode}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                // req #2: "Everytime we create the Room match it should show the Date by
-                // ordering it as newest first" — the list itself was already newest-first
-                // (see RoomStore.getRoomHistory's sortedByDescending), it just never showed
-                // the date anywhere on the card.
-                Text(
-                    "Created ${formatRelativeTime(room.createdAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (isActive) {
-                Text(
-                    "Active",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            if (active) Tag("Active", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
 
-/**
- * req: "we can create a room instead of shared match ... in that room we can play multiple
- * matches one after another" + "only 2 device should be able to join the room 1 for each
- * team". This dialog only handles the one-off create/join step; once in a room, its ongoing
- * QR/code/Start Match/Exit Room controls live on [RoomDetailScreen] instead.
- */
+/** Scan the code or type it. */
 @Composable
-private fun CreateOrJoinRoomDialog(
-    roomState: RoomUiState,
-    onCreateRoom: () -> Unit,
-    onJoinRoom: (String) -> Unit,
-    onReplace: (code: String, slot: Int) -> Unit,
-    onDismiss: () -> Unit,
-    onDismissError: () -> Unit
-) {
-    var code by remember { mutableStateOf("") }
+private fun JoinDialog(state: RoomUiState, onJoin: (String) -> Unit, onReplace: (code: String, slot: Int) -> Unit, onDismiss: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
     var scanError by remember { mutableStateOf<String?>(null) }
-    // req #5: "instead show some loading icon like how much percentage is downloaded" — null
-    // means no download in progress; 0..100 drives the progress row below.
-    var scanModulePercent by remember { mutableStateOf<Int?>(null) }
+    // Null = nothing is being downloaded. The scanner itself is downloaded once per phone.
+    var download by remember { mutableStateOf<Int?>(null) }
     val context = LocalContext.current
-    val working = roomState is RoomUiState.Working
+    val working = state is RoomUiState.Working
 
-    fun startScan() {
+    fun scan() {
         scanError = null
-        scanModulePercent = 0
+        download = 0
         ensureBarcodeScannerModuleInstalled(
             context = context,
-            onProgress = { percent -> scanModulePercent = percent },
+            onProgress = { download = it },
             onReady = {
-                scanModulePercent = null
-                scanQrCodeForMatch(
-                    context = context,
-                    onResult = { scanned -> code = scanned; onJoinRoom(scanned) },
-                    onFailure = { message -> scanError = message }
-                )
+                download = null
+                scanQrCodeForMatch(context, onResult = { code = it; onJoin(it) }, onFailure = { scanError = it })
             },
-            onFailure = { message ->
-                scanModulePercent = null
-                scanError = message
-            }
+            onFailure = { download = null; scanError = it }
         )
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Shared Match") },
+        onDismissRequest = { if (!working) onDismiss() },
+        title = { Text("Join a shared match") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (working) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.width(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Working…", style = MaterialTheme.typography.bodySmall)
-                    }
-                } else {
-                    Text(
-                        "Create a shared match and send its code to the other phone — one per " +
-                            "team. You can then play several matches back-to-back without " +
-                            "re-sharing a code.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(onClick = onCreateRoom, modifier = Modifier.fillMaxWidth()) {
-                        Text("Create Shared Match")
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Divider(modifier = Modifier.weight(1f))
-                        Text(
-                            "  or  ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Divider(modifier = Modifier.weight(1f))
-                    }
-
-                    OutlinedButton(
-                        onClick = { startScan() },
-                        enabled = scanModulePercent == null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.width(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Scan Code")
-                    }
-                    scanModulePercent?.let { percent ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            CircularProgressIndicator(
-                                progress = { percent / 100f },
-                                modifier = Modifier.width(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Downloading scanner… $percent%",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state is RoomUiState.Full) ReplacePhoneCard(state, onReplace)
+                else {
+                    Text("Scan the QR code on the other phone, or type its code.")
+                    OutlinedButton(onClick = { scan() }, enabled = !working && download == null, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                        HGap(8)
+                        Text(download?.let { "Getting the scanner… $it%" } ?: "Scan QR code")
                     }
                     OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it.uppercase() },
-                        label = { Text("Match Code") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                        modifier = Modifier.fillMaxWidth()
+                        value = code, onValueChange = { code = it.trim().uppercase() }, label = { Text("Match code") }, singleLine = true, enabled = !working,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (code.isNotBlank()) onJoin(code) }), modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        onClick = { onJoinRoom(code) },
-                        enabled = code.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Join Shared Match")
-                    }
-                    scanError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
+                    (scanError ?: (state as? RoomUiState.Error)?.message)?.let { ErrorText(it) }
+                    WideButton(if (working) "Joining…" else "Join", onClick = { onJoin(code) }, enabled = code.isNotBlank() && !working)
                 }
-                (roomState as? RoomUiState.Full)?.let { ReplacePhoneCard(it, onReplace) }
-                (roomState as? RoomUiState.Error)?.let {
-                    Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onDismissError) { Text("Try Again") }
-                }
+                if (working) CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
             }
         },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss, enabled = !working) { Text("Cancel") } }
     )
 }
 
-/**
- * Both places in a shared match are taken. A phone whose battery died can't tap Exit, so its
- * place can be taken over from here.
- */
+/** Both places are taken. A phone whose battery died can't leave by itself, so its place can be taken. */
 @Composable
 internal fun ReplacePhoneCard(state: RoomUiState.Full, onReplace: (code: String, slot: Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "2 phones are already in ${state.roomCode}. If one of them is dead or can't continue, " +
-                "take its place with this phone:",
-            style = MaterialTheme.typography.bodySmall
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Two phones are already in ${state.roomCode}. If one is dead or can't go on, this phone can take its place.")
         listOf(1, 2).forEach { slot ->
-            OutlinedButton(onClick = { onReplace(state.roomCode, slot) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { onReplace(state.roomCode, slot) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Replace ${state.info.teamOfSlot(slot)?.let { "$it's phone" } ?: "phone $slot"}")
             }
         }

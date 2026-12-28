@@ -1,10 +1,14 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.ui.theme.cricket
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,23 +18,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -38,8 +34,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,21 +50,13 @@ import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
 
 /**
- * Shared chrome for Player Stats and Rankings, including "Merge players":
- *  - tap the merge icon (or long-press any player) to enter merge mode
- *  - tick two or more entries that are really the same person (e.g. "Jeeva" / "Jeevaa")
- *  - tap Merge, pick the correct name, confirm — stats combine immediately
- *  - Undo right after merging, "Revert merge" on a merged player, or Revert (top bar)
- *    to split merges back apart. Merge / Revert are for Admin and Manager only.
+ * Page frame of the Stats tab, with "Same person?" for names spelt in two ways:
+ *  - choose it in the menu (or hold a player), tick the entries that are one person, tap Combine
+ *  - Undo right after, "Split again" on a combined player, or the list in the menu
+ * For Admin and Manager only.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerMergeScaffold(
-    title: String,
-    viewModel: PlayerStatsViewModel,
-    onNavigateBack: () -> Unit,
-    content: @Composable (PaddingValues) -> Unit
-) {
+fun PlayerMergeScaffold(title: String, viewModel: PlayerStatsViewModel, content: @Composable () -> Unit) {
     val mergeMode by viewModel.mergeMode.collectAsState()
     val selectedKeys by viewModel.selectedKeys.collectAsState()
     val merges by viewModel.merges.collectAsState()
@@ -82,16 +68,17 @@ fun PlayerMergeScaffold(
     var showMergeDialog by remember { mutableStateOf(false) }
     var showMergedList by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    BackHandler(enabled = mergeMode) { viewModel.setMergeMode(false) }
 
     LaunchedEffect(message) {
         message?.let { msg ->
-            viewModel.clearMessage()
-            // Right after a merge: offer a one-tap Undo.
+            // Right after combining: offer a one-tap Undo.
             val result = snackbarHostState.showSnackbar(
                 message = msg.text,
                 actionLabel = if (msg.undoMergeIds.isNotEmpty()) "Undo" else null,
                 duration = if (msg.undoMergeIds.isNotEmpty()) SnackbarDuration.Long else SnackbarDuration.Short
             )
+            viewModel.clearMessage()
             if (result == SnackbarResult.ActionPerformed) viewModel.undoMerges(msg.undoMergeIds)
         }
     }
@@ -99,48 +86,14 @@ fun PlayerMergeScaffold(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (mergeMode) {
-                TopAppBar(
-                    title = { Text(if (selectedKeys.isEmpty()) "Select players to merge" else "${selectedKeys.size} selected") },
-                    navigationIcon = {
-                        IconButton(onClick = { viewModel.setMergeMode(false) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Cancel merge")
-                        }
-                    },
-                    actions = {
-                        TextButton(
-                            onClick = { showMergeDialog = true },
-                            enabled = selectedKeys.size >= 2
-                        ) { Text("Merge") }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                )
-            } else {
-                TopAppBar(
-                    title = { Text(title) },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        // Merge and Revert: Admin and Manager only.
-                        if (canMerge && merges.isNotEmpty()) {
-                            TextButton(onClick = { showMergedList = true }) {
-                                Icon(Icons.Default.Restore, contentDescription = null)
-                                Text(" Revert")
-                            }
-                        }
-                        if (canMerge && players.size >= 2) {
-                            IconButton(onClick = { viewModel.setMergeMode(true) }) {
-                                Icon(Icons.Default.MergeType, contentDescription = "Merge players")
-                            }
-                        }
-                    }
-                )
-            }
+            if (mergeMode) SelectionBar(selectedKeys.size, onClose = { viewModel.setMergeMode(false) }) {
+                TextButton(onClick = { showMergeDialog = true }, enabled = selectedKeys.size >= 2) { Text("Combine") }
+            } else ScreenBar(title, onBack = null, actions = {
+                MoreMenu(buildList {
+                    if (canMerge && players.size >= 2) add(MenuAction("Same person? Combine names") { viewModel.setMergeMode(true) })
+                    if (canMerge && merges.isNotEmpty()) add(MenuAction("Split combined names") { showMergedList = true })
+                })
+            })
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -150,17 +103,8 @@ fun PlayerMergeScaffold(
                     onPickSuggestion = { a, b -> viewModel.selectOnly(listOf(a.playerKey, b.playerKey)) }
                 )
             }
-            cloudNote?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-            RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
-                content(PaddingValues(0.dp))
-            }
+            cloudNote?.let { ErrorText(it, Modifier.padding(horizontal = PagePadding, vertical = 4.dp)) }
+            RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) { content() }
         }
     }
 
@@ -204,7 +148,7 @@ private fun MergeHintCard(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "Tick every entry that is the same person (e.g. a misspelt name), then tap Merge.",
+                "Tick every entry that is the same person, then tap Combine.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (suggestions.isNotEmpty()) {
@@ -222,74 +166,51 @@ private fun MergeHintCard(
     }
 }
 
-/** Card wrapper used by both lists so rows become selectable in merge mode (tap) and a
- *  long-press anywhere starts merge mode with that row selected. */
-@OptIn(ExperimentalFoundationApi::class)
+/** A player in the lists: tap opens the profile, or ticks them while combining names. Holding a
+ *  player starts combining with that one ticked. [top] = first place, on the dark panel. */
 @Composable
-fun SelectablePlayerCard(
+internal fun SelectablePlayerCard(
     player: PlayerStatsCalculator.PlayerCareerStats,
     mergeMode: Boolean,
     isSelected: Boolean,
     onToggle: (String) -> Unit,
-    /** Non-null = this player is a merge result and the viewer may revert it. */
-    onRevert: (() -> Unit)? = null,
-    /** Tapping a player (outside merge mode) opens their profile. */
-    onOpen: () -> Unit = {},
-    content: @Composable () -> Unit
+    /** Non-null = this player was combined and the viewer may split them again. */
+    onRevert: (() -> Unit)?,
+    onOpen: () -> Unit,
+    top: Boolean = false,
+    /** Gets the colour for secondary text on this card. */
+    content: @Composable (quiet: Color) -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = { if (mergeMode) onToggle(player.playerKey) else onOpen() },
-                onLongClick = { onToggle(player.playerKey) }
-            ),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-        )
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = when { isSelected -> c.primaryContainer; top -> MaterialTheme.cricket.board; else -> c.surfaceContainerLowest },
+        contentColor = when { isSelected -> c.onPrimaryContainer; top -> MaterialTheme.cricket.onBoard; else -> c.onSurface },
+        border = if (top) null else BorderStroke(1.dp, if (isSelected) c.primary else c.outlineVariant)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (mergeMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onToggle(player.playerKey) },
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                content()
-                if (!mergeMode && onRevert != null) {
-                    TextButton(
-                        onClick = onRevert,
-                        modifier = Modifier.align(Alignment.End).padding(end = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null)
-                        Text(" Revert merge")
-                    }
-                }
-            }
+        PlayerCardBody(player, mergeMode, isSelected, onToggle, onRevert, onOpen) {
+            content(if (top && !isSelected) MaterialTheme.cricket.onBoardQuiet else c.onSurfaceVariant)
         }
     }
 }
 
-/** Name + team line, showing any other spellings merged into this player. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlayerNameBlock(player: PlayerStatsCalculator.PlayerCareerStats) {
-    Column {
-        Text(player.playerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        if (player.teams.isNotEmpty()) {
-            Text(
-                player.teams.joinToString(", "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (player.mergedNames.isNotEmpty()) {
-            Text(
-                "Also: " + player.mergedNames.sorted().joinToString(", "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+private fun PlayerCardBody(
+    player: PlayerStatsCalculator.PlayerCareerStats, mergeMode: Boolean, isSelected: Boolean, onToggle: (String) -> Unit,
+    onRevert: (() -> Unit)?, onOpen: () -> Unit, content: @Composable () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(
+            onClick = { if (mergeMode) onToggle(player.playerKey) else onOpen() },
+            onLongClick = { onToggle(player.playerKey) }
+        ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (mergeMode) Checkbox(checked = isSelected, onCheckedChange = null, modifier = Modifier.padding(start = 14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            content()
+            if (mergeMode && onRevert != null) TextButton(onClick = onRevert, modifier = Modifier.align(Alignment.End)) { Text("Split again") }
         }
     }
 }
@@ -310,29 +231,19 @@ private fun MergePlayersDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Merge ${selected.size} players") },
+        title = { Text("Combine ${selected.size} names") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())
             ) {
-                Text("Keep which entry? Its team is kept.", style = MaterialTheme.typography.bodySmall)
+                Text("Which entry is right? Its team is kept.")
                 selected.forEach { p ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        RadioButton(selected = target.playerKey == p.playerKey, onClick = {
-                            target = p
-                            finalName = p.playerName
-                        })
-                        Column {
-                            Text(p.playerName, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${p.team.ifBlank { "No team" }} • ${p.matches} match(es) • " +
-                                    "${p.batting.runs} runs • ${p.bowling.wickets} wkts",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        p.playerName, selected = target.playerKey == p.playerKey,
+                        detail = "${p.team.ifBlank { "No team" }}, ${p.matches} matches, ${p.batting.runs} runs, ${p.bowling.wickets} wickets",
+                        onClick = { target = p; finalName = p.playerName }
+                    )
                 }
                 OutlinedTextField(
                     value = finalName,
@@ -341,22 +252,12 @@ private fun MergePlayersDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (teamsDiffer) {
-                    Text(
-                        "These entries are from different teams. Only merge them if it is really the same person.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                Text(
-                    "Scorecards are not changed — only stats are combined. You can undo this from the history icon.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (teamsDiffer) ErrorText("These entries are from different teams. Only combine them if it is really one person.")
+                QuietText("Scorecards don't change, only the stats are added up. You can split them again from the menu.")
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(target, finalName) }, enabled = finalName.isNotBlank()) { Text("Merge") }
+            Button(onClick = { onConfirm(target, finalName) }, enabled = finalName.isNotBlank()) { Text("Combine") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -373,24 +274,24 @@ private fun MergedPlayersDialog(
     val revertAllButton: (@Composable () -> Unit)? = if (merges.size > 1) {
         {
             TextButton(onClick = { confirmAll = true }) {
-                Text("Revert all", color = MaterialTheme.colorScheme.error)
+                Text("Split all")
             }
         }
     } else null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Revert merges") },
+        title = { Text("Split combined names") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "Revert splits a merged name back into its own player with its own stats.",
+                    "Splitting gives a name its own stats again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (merges.isEmpty()) Text("No merges yet.")
+                if (merges.isEmpty()) Text("Nothing is combined.")
                 merges.sortedByDescending { it.createdAt }.forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -401,7 +302,7 @@ private fun MergedPlayersDialog(
                                 Text(teams, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        TextButton(onClick = { onUndo(m) }) { Text("Revert") }
+                        TextButton(onClick = { onUndo(m) }) { Text("Split") }
                     }
                 }
             }
@@ -409,13 +310,8 @@ private fun MergedPlayersDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = revertAllButton
     )
-    if (confirmAll) {
-        AlertDialog(
-            onDismissRequest = { confirmAll = false },
-            title = { Text("Revert all merges?") },
-            text = { Text("Every merged player goes back to separate entries with separate stats.") },
-            confirmButton = { Button(onClick = { confirmAll = false; onUndoAll() }) { Text("Revert all") } },
-            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } }
-        )
-    }
+    if (confirmAll) ConfirmDialog(
+        "Split all names?", "Every combined player goes back to separate entries with separate stats.",
+        confirm = "Split all", onDismiss = { confirmAll = false }, onConfirm = { confirmAll = false; onUndoAll() }
+    )
 }

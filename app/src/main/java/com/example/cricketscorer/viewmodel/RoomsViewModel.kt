@@ -1,5 +1,9 @@
 package com.example.cricketscorer.viewmodel
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.example.cricketscorer.stats.MatchCards
+import com.example.cricketscorer.stats.MatchCard
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -103,14 +107,8 @@ class RoomsViewModel(
     fun isActiveRoom(roomCode: String): Boolean =
         RoomStore.getActiveRoom(appContext)?.roomCode == roomCode
 
-    /** req: "For each match we need to show who's the Player of the Match." Computed on demand
-     *  from that match's own ball events — see [PlayerStatsCalculator]. Null for a match with
-     *  no balls recorded, or one that isn't completed yet. */
-    suspend fun playerOfTheMatch(match: MatchEntity): PlayerStatsCalculator.PlayerAward? {
-        if (!match.isCompleted) return null
-        val snapshot = repository.getSnapshotForMatch(match.matchId)
-        return PlayerStatsCalculator.computePlayerOfTheMatch(match, snapshot.innings, snapshot.ballEvents, repository.getPlayerMerges())
-    }
+    /** Both scores and the Player of the Match, for the match list. */
+    suspend fun matchCard(match: MatchEntity): MatchCard = MatchCards.load(repository, match)
 
     /** req: "If we are playing multiple matches in a single room then we need to show who's
      *  the Player of the series." Only meaningful once at least two matches in the room have
@@ -125,7 +123,8 @@ class RoomsViewModel(
             innings += snapshot.innings
             ballEvents += snapshot.ballEvents
         }
-        return PlayerStatsCalculator.computePlayerOfTheSeries(completed, innings, ballEvents, repository.getPlayerMerges())
+        val merges = repository.getPlayerMerges()
+        return withContext(Dispatchers.Default) { PlayerStatsCalculator.computePlayerOfTheSeries(completed, innings, ballEvents, merges) }
     }
 
     /** Picks back up an already-joined room on this ViewModel's construction, so the user

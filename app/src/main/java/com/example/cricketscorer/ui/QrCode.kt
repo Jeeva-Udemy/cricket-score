@@ -1,5 +1,19 @@
 package com.example.cricketscorer.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,15 +37,25 @@ fun generateQrCodeBitmap(text: String, sizePx: Int = 512): ImageBitmap? {
     return runCatching {
         val bitMatrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx)
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
-        val black = androidx.compose.ui.graphics.Color.Black.toArgb()
-        val white = androidx.compose.ui.graphics.Color.White.toArgb()
-        for (x in 0 until sizePx) {
-            for (y in 0 until sizePx) {
-                bitmap.setPixel(x, y, if (bitMatrix[x, y]) black else white)
-            }
-        }
+        val black = Color.Black.toArgb()
+        val white = Color.White.toArgb()
+        // One write for the whole picture instead of one per dot.
+        val dots = IntArray(sizePx * sizePx) { i -> if (bitMatrix[i % sizePx, i / sizePx]) black else white }
+        bitmap.setPixels(dots, 0, sizePx, 0, 0, sizePx, sizePx)
         bitmap.asImageBitmap()
     }.getOrNull()
+}
+
+/** The QR code of [text], drawn off the main thread. Always black on white, also in dark mode:
+ *  scanners need that. */
+@Composable
+internal fun QrImage(text: String, modifier: Modifier = Modifier) {
+    val bitmap by produceState<ImageBitmap?>(null, text) {
+        value = withContext(Dispatchers.Default) { generateQrCodeBitmap(text) }
+    }
+    Box(modifier.background(Color.White, MaterialTheme.shapes.small).padding(8.dp)) {
+        bitmap?.let { Image(it, contentDescription = "QR code for $text", modifier = Modifier.fillMaxSize()) }
+    }
 }
 
 /**

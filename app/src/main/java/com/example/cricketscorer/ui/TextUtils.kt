@@ -33,3 +33,9 @@ internal fun formatRelativeTime(timestampMillis: Long): String {
             .format(java.util.Date(timestampMillis))
     }
 }
+
+/** One decimal place, e.g. 128.57 -> "128.6": plenty for a local scorecard. */
+internal fun formatDecimal(value: Double): String {
+    val rounded = kotlin.math.round(value * 10) / 10.0
+    return if (rounded == rounded.toLong().toDouble()) "${rounded.toLong()}.0" else rounded.toString()
+}

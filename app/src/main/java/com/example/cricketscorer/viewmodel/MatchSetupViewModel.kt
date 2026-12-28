@@ -71,11 +71,16 @@ class MatchSetupViewModel(
     var strikerName by mutableStateOf("")
     var nonStrikerName by mutableStateOf("")
     var openingBowlerName by mutableStateOf("")
-    var totalOvers by mutableStateOf("20")
-    var playersPerTeam by mutableStateOf("11") // custom count — local games rarely field 11
+    // Starts with what the last match used: a team mostly plays the same format.
+    private val setupPrefs = appContext.getSharedPreferences("match_setup", Context.MODE_PRIVATE)
+    var totalOvers by mutableStateOf(setupPrefs.getString("overs", null) ?: "20")
+    var playersPerTeam by mutableStateOf(setupPrefs.getString("players", null) ?: "11") // custom count — local games rarely field 11
     var tossWinnerTeam by mutableStateOf<String?>(null)
     var tossDecision by mutableStateOf(TossDecision.BAT)
     var errorMessage by mutableStateOf<String?>(null)
+    /** True from the tap on Start Match, so a second tap can't create the match twice. */
+    var starting by mutableStateOf(false)
+        private set
 
     // Squad picking: null means "no saved squad, type names manually"
     var selectedSquadA by mutableStateOf<SquadEntity?>(null)
@@ -98,10 +103,23 @@ class MatchSetupViewModel(
         }
     }
 
+    /** A typed name instead of a saved team. The toss and scorer choices follow the new name. */
+    fun typeTeamName(isTeamA: Boolean, name: String) {
+        renameTeam(isTeamA, name)
+        if (isTeamA) selectSquadForTeamA(null) else selectSquadForTeamB(null)
+    }
+
+    private fun renameTeam(isTeamA: Boolean, name: String) {
+        val old = if (isTeamA) teamAName else teamBName
+        if (old.isNotBlank() && tossWinnerTeam == old) tossWinnerTeam = name
+        if (old.isNotBlank() && scoringTeam == old) scoringTeam = name
+        if (isTeamA) teamAName = name else teamBName = name
+    }
+
     fun selectSquadForTeamA(squad: SquadEntity?) {
         selectedSquadA = squad
         if (squad != null) {
-            teamAName = squad.teamName
+            renameTeam(true, squad.teamName)
             viewModelScope.launch {
                 _squadAPlayers.value = repository.getPlayersForSquad(squad.squadId)
             }
@@ -113,7 +131,7 @@ class MatchSetupViewModel(
     fun selectSquadForTeamB(squad: SquadEntity?) {
         selectedSquadB = squad
         if (squad != null) {
-            teamBName = squad.teamName
+            renameTeam(false, squad.teamName)
             viewModelScope.launch {
                 _squadBPlayers.value = repository.getPlayersForSquad(squad.squadId)
             }
@@ -177,6 +195,9 @@ class MatchSetupViewModel(
             return
         }
         errorMessage = null
+        if (starting) return
+        starting = true
+        setupPrefs.edit().putString("overs", totalOvers).putString("players", playersPerTeam).apply()
 
         val teamA = teamAName.trim()
         val teamB = teamBName.trim()

@@ -1,387 +1,183 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.data.PlayerEntity
 import com.example.cricketscorer.data.SquadEntity
 import com.example.cricketscorer.viewmodel.SquadViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Teams tab: saved teams and their players. Tap a team to open it, tap a player to change them. */
 @Composable
-fun SquadScreen(
-    viewModel: SquadViewModel,
-    onNavigateBack: () -> Unit
-) {
-    val squads by viewModel.squads.collectAsState()
-    val playersBySquad by viewModel.playersBySquad.collectAsState()
+fun SquadScreen(viewModel: SquadViewModel) {
+    val teams by viewModel.squads.collectAsState()
+    val playersByTeam by viewModel.playersBySquad.collectAsState()
+    var openId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<SquadEntity?>(null) }
+    var deleting by remember { mutableStateOf<SquadEntity?>(null) }
+    var player by remember { mutableStateOf<PlayerEntity?>(null) }
 
-    var expandedSquadId by remember { mutableStateOf<Long?>(null) }
-    var showAddSquadDialog by remember { mutableStateOf(false) }
-    var squadPendingDelete by remember { mutableStateOf<SquadEntity?>(null) }
-    var squadPendingRename by remember { mutableStateOf<SquadEntity?>(null) }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Squads") },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            }
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-                .imePadding()          // shrinks away from soft keyboard
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    Column(Modifier.fillMaxSize().imePadding()) {
+        ScreenBar("Teams", onBack = null, actions = {
+            IconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, contentDescription = "New team") }
+        })
+        if (teams.isEmpty()) EmptyState(
+            Icons.Default.Groups, "No teams yet", "Save a team and its players once, then pick them in every match.",
+            action = "New team", onAction = { adding = true }
+        ) else LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PagePadding, end = PagePadding, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Save a team's players once, then reuse the same squad every time you play " +
-                    "that team again — no need to retype names for each match.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            items(teams, key = { it.squadId }) { team ->
+                TeamCard(
+                    team = team, players = playersByTeam[team.squadId].orEmpty(), open = openId == team.squadId,
+                    onToggle = { openId = if (openId == team.squadId) null else team.squadId },
+                    menu = listOf(
+                        MenuAction("Rename team") { renaming = team },
+                        MenuAction("Delete team", danger = true) { deleting = team }
+                    ),
+                    onAdd = { viewModel.addPlayer(team.squadId, it) }, onPlayer = { player = it }
+                )
+            }
+        }
+    }
+
+    if (adding) NameDialog("New team", "Team name", "", "Create", taken = teams.map { it.teamName }, onDismiss = { adding = false }) {
+        viewModel.createSquad(it)
+        adding = false
+    }
+    renaming?.let { team ->
+        NameDialog("Rename team", "Team name", team.teamName, "Save", taken = teams.map { it.teamName }, onDismiss = { renaming = null }) {
+            viewModel.renameSquad(team, it)
+            renaming = null
+        }
+    }
+    deleting?.let { team ->
+        ConfirmDialog(
+            "Delete ${team.teamName}?", "The team and its saved players are deleted. Matches they played stay. This can't be undone.",
+            confirm = "Delete", danger = true, onDismiss = { deleting = null },
+            onConfirm = { viewModel.deleteSquad(team.squadId); deleting = null }
+        )
+    }
+    player?.let { p ->
+        NameDialog(
+            "Edit player", "Player name", p.name, "Save", taken = playersByTeam[p.squadId].orEmpty().map { it.name },
+            onRemove = { viewModel.deletePlayer(p.playerId); player = null }, onDismiss = { player = null }
+        ) {
+            viewModel.renamePlayer(p, it)
+            player = null
+        }
+    }
+}
+
+@Composable
+private fun TeamCard(
+    team: SquadEntity, players: List<PlayerEntity>, open: Boolean, onToggle: () -> Unit, menu: List<MenuAction>,
+    onAdd: (String) -> Unit, onPlayer: (PlayerEntity) -> Unit
+) {
+    var newName by rememberSaveable(team.squadId) { mutableStateOf("") }
+    val exists = players.any { it.name.equals(newName.trim(), ignoreCase = true) }
+    fun add() {
+        if (newName.isBlank() || exists) return
+        onAdd(newName)
+        newName = ""
+    }
+    WicktCard(Modifier.animateContentSize(), padding = PaddingValues(0.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 68.dp).padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(team.teamName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                QuietText("${players.size} ${if (players.size == 1) "player" else "players"}")
+            }
+            Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (open) "Close" else "Open")
+            MoreMenu(menu, description = "Options for ${team.teamName}")
+        }
+        if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The keyboard's Done adds the name and stays here for the next one.
+            OutlinedTextField(
+                value = newName, onValueChange = { newName = capitalizeFirstLetter(it) },
+                label = { Text("Add player") }, singleLine = true, isError = exists,
+                supportingText = if (exists) ({ Text("Already in this team") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                trailingIcon = {
+                    IconButton(onClick = { add() }, enabled = newName.isNotBlank() && !exists) { Icon(Icons.Default.Add, contentDescription = "Add player") }
+                },
+                modifier = Modifier.fillMaxWidth()
             )
-
-            Button(onClick = { showAddSquadDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("New Squad")
+            if (players.isEmpty()) QuietText("No players yet.")
+            else {
+                PillFlow { players.forEach { p -> Pill(p.name, selected = false) { onPlayer(p) } } }
+                QuietText("Tap a player to rename or remove them.")
             }
-
-            if (squads.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Text(
-                        "No squads yet. Create one for each of your regular teams.",
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    // Extra bottom room so an expanded squad card's "Add Player" field can be
-                    // scrolled clear above the keyboard instead of just peeking out from under it.
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp),
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                ) {
-                    items(squads, key = { it.squadId }) { squad ->
-                        LaunchedEffect(squad.squadId) {
-                            viewModel.ensurePlayersObserved(squad.squadId)
-                        }
-                        val players = playersBySquad[squad.squadId] ?: emptyList()
-                        val isExpanded = expandedSquadId == squad.squadId
-
-                        SquadCard(
-                            squad = squad,
-                            players = players,
-                            isExpanded = isExpanded,
-                            onToggleExpand = {
-                                expandedSquadId = if (isExpanded) null else squad.squadId
-                            },
-                            onRenameSquad = { squadPendingRename = squad },
-                            onDeleteSquad = { squadPendingDelete = squad },
-                            onAddPlayer = { name -> viewModel.addPlayer(squad.squadId, name) },
-                            onRenamePlayer = { player, newName -> viewModel.renamePlayer(player, newName) },
-                            onDeletePlayer = { player -> viewModel.deletePlayer(player.playerId) }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
         }
-    }
-
-    if (showAddSquadDialog) {
-        TextInputDialog(
-            title = "New Squad",
-            label = "Team Name",
-            initialValue = "",
-            confirmLabel = "Create",
-            onDismiss = { showAddSquadDialog = false },
-            onConfirm = { name ->
-                viewModel.createSquad(name)
-                showAddSquadDialog = false
-            }
-        )
-    }
-
-    squadPendingRename?.let { squad ->
-        TextInputDialog(
-            title = "Rename Squad",
-            label = "Team Name",
-            initialValue = squad.teamName,
-            confirmLabel = "Save",
-            onDismiss = { squadPendingRename = null },
-            onConfirm = { name ->
-                viewModel.renameSquad(squad, name)
-                squadPendingRename = null
-            }
-        )
-    }
-
-    squadPendingDelete?.let { squad ->
-        AlertDialog(
-            onDismissRequest = { squadPendingDelete = null },
-            title = { Text("Delete Squad") },
-            text = { Text("Delete \"${squad.teamName}\" and all its saved players? This cannot be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteSquad(squad.squadId)
-                        squadPendingDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { squadPendingDelete = null }) { Text("Cancel") }
-            }
-        )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+/** One name, for teams and players. Says so when the name is already used. */
 @Composable
-private fun SquadCard(
-    squad: SquadEntity,
-    players: List<PlayerEntity>,
-    isExpanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onRenameSquad: () -> Unit,
-    onDeleteSquad: () -> Unit,
-    onAddPlayer: (String) -> Unit,
-    onRenamePlayer: (PlayerEntity, String) -> Unit,
-    onDeletePlayer: (PlayerEntity) -> Unit
+private fun NameDialog(
+    title: String, label: String, initial: String, confirm: String, taken: List<String>,
+    onDismiss: () -> Unit, onRemove: (() -> Unit)? = null, onConfirm: (String) -> Unit
 ) {
-    var newPlayerName by remember { mutableStateOf("") }
-    var playerPendingRename by remember { mutableStateOf<PlayerEntity?>(null) }
-    var playerPendingDelete by remember { mutableStateOf<PlayerEntity?>(null) }
-    val addPlayerBringIntoViewRequester = remember { BringIntoViewRequester() }
-    var addPlayerFieldFocused by remember { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
-
-    // req #3: react to the keyboard's actual visibility instead of a fixed delay before
-    // scrolling — this used to wait a flat 300ms every time, which made the "Add Player"
-    // field feel sluggish to reach. Scrolling as soon as the IME reports itself visible
-    // (only while this field is the one focused) is as fast as the system allows.
-    LaunchedEffect(imeVisible, addPlayerFieldFocused) {
-        if (imeVisible && addPlayerFieldFocused) {
-            addPlayerBringIntoViewRequester.bringIntoView()
-        }
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Text(
-                        squad.teamName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "(${players.size} players)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onRenameSquad) {
-                    Icon(Icons.Default.Edit, contentDescription = "Rename Squad")
-                }
-                IconButton(onClick = onDeleteSquad) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete Squad", tint = MaterialTheme.colorScheme.error)
-                }
-                IconButton(onClick = onToggleExpand) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand"
-                    )
-                }
-            }
-
-            if (isExpanded) {
-                Divider()
-                if (players.isEmpty()) {
-                    Text(
-                        "No players added yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    players.forEach { player ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(player.name, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { playerPendingRename = player }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Player")
-                            }
-                            IconButton(onClick = { playerPendingDelete = player }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Player", tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = newPlayerName,
-                        onValueChange = { newPlayerName = capitalizeFirstLetter(it) },
-                        label = { Text("Add Player") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                        modifier = Modifier
-                            .weight(1f)
-                            .bringIntoViewRequester(addPlayerBringIntoViewRequester)
-                            .onFocusEvent { focusState ->
-                                addPlayerFieldFocused = focusState.isFocused
-                            }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = {
-                        if (newPlayerName.isNotBlank()) {
-                            onAddPlayer(newPlayerName)
-                            newPlayerName = ""
-                        }
-                    }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Player")
-                    }
-                }
-            }
-        }
-    }
-
-    playerPendingRename?.let { player ->
-        TextInputDialog(
-            title = "Rename Player",
-            label = "Player Name",
-            initialValue = player.name,
-            confirmLabel = "Save",
-            onDismiss = { playerPendingRename = null },
-            onConfirm = { name ->
-                onRenamePlayer(player, name)
-                playerPendingRename = null
-            }
-        )
-    }
-
-    playerPendingDelete?.let { player ->
-        AlertDialog(
-            onDismissRequest = { playerPendingDelete = null },
-            title = { Text("Delete Player") },
-            text = { Text("Remove \"${player.name}\" from this squad?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeletePlayer(player)
-                        playerPendingDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { playerPendingDelete = null }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-@Composable
-fun TextInputDialog(
-    title: String,
-    label: String,
-    initialValue: String,
-    confirmLabel: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var value by remember { mutableStateOf(initialValue) }
+    var value by rememberSaveable { mutableStateOf(initial) }
+    val exists = !value.trim().equals(initial, ignoreCase = true) && taken.any { it.equals(value.trim(), ignoreCase = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = capitalizeFirstLetter(it) },
-                label = { Text(label) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { if (value.isNotBlank()) onConfirm(value) }, enabled = value.isNotBlank()) {
-                Text(confirmLabel)
+            Column {
+                OutlinedTextField(
+                    value = value, onValueChange = { value = capitalizeFirstLetter(it) }, label = { Text(label) }, singleLine = true,
+                    isError = exists, supportingText = if (exists) ({ Text("This name already exists") }) else null,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.fillMaxWidth()
+                )
+                if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove from team", color = MaterialTheme.colorScheme.error) }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        confirmButton = { Button(onClick = { onConfirm(value) }, enabled = value.isNotBlank() && !exists) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

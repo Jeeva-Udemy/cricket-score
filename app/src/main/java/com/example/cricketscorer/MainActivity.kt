@@ -1,5 +1,31 @@
 package com.example.cricketscorer
 
+import com.example.cricketscorer.ui.theme.WicktTheme
+import com.example.cricketscorer.ui.theme.ThemeStore
+import com.example.cricketscorer.ui.BackupScreen
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.Text
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -37,7 +63,6 @@ import com.example.cricketscorer.ui.MatchHistoryScreen
 import com.example.cricketscorer.ui.MatchSetupScreen
 import com.example.cricketscorer.ui.OverallDashboardScreen
 import com.example.cricketscorer.ui.PlayerProfilesScreen
-import com.example.cricketscorer.ui.PlayerStatsScreen
 import com.example.cricketscorer.ui.RankingsScreen
 import com.example.cricketscorer.ui.RoomDetailScreen
 import com.example.cricketscorer.ui.RoomsScreen
@@ -68,11 +93,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIncomingIntent(intent)
 
+        ThemeStore.load(this)
         val app = application as CricketApplication
         val factory = ViewModelFactory(app.repository, applicationContext)
 
         setContent {
-            MaterialTheme {
+            WicktTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     CricketNavHost(
                         factory = factory,
@@ -128,30 +154,57 @@ fun CricketNavHost(
         }
     }
 
+    // The four main tabs keep their place (scroll, open day) while switching between them.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val route = currentEntry?.destination?.route
+    fun openTab(target: String) = navController.navigate(target) {
+        popUpTo("home") { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    // Only from a page that is fully open: a quick double tap on Back must not close two pages.
+    fun goBack() {
+        if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) navController.popBackStack()
+    }
+
     val openPlayer: (String, String) -> Unit = { name, team ->
         navController.navigate("players?name=${Uri.encode(name)}&team=${Uri.encode(team)}")
     }
 
-    NavHost(navController = navController, startDestination = "home") {
+    Scaffold(
+        bottomBar = { if (MainTabs.any { it.route == route }) TabBar(route, ::openTab) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { padding ->
+    // The default is a 700 ms fade, which made every page feel slow.
+    NavHost(
+        navController = navController, startDestination = "home", modifier = Modifier.padding(padding),
+        enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 16 } },
+        exitTransition = { fadeOut(tween(90)) },
+        popEnterTransition = { fadeIn(tween(180)) },
+        popExitTransition = { fadeOut(tween(120)) + slideOutHorizontally(tween(120)) { it / 16 } }
+    ) {
 
         composable("home") {
             val homeViewModel: HomeViewModel = viewModel(factory = factory)
+            val liveViewModel: LiveMatchesViewModel = viewModel(factory = factory)
+            val live by liveViewModel.state.collectAsState()
+            DisposableEffect(Unit) {
+                liveViewModel.start()
+                onDispose { liveViewModel.stop() }
+            }
             HomeScreen(
                 viewModel = homeViewModel,
+                liveMatches = live.matches,
                 onStartNewMatch = { navController.navigate("setup") },
                 onOpenMatch = { matchId -> navController.navigate("scoring/$matchId/0") },
-                onManageSquads = { navController.navigate("squads") },
-                onPlayerStats = { navController.navigate("playerStats") },
-                onPlayerProfiles = { navController.navigate("players") },
-                onRankings = { navController.navigate("rankings") },
+                onSharedMatches = { navController.navigate("rooms") },
                 onLiveMatches = { navController.navigate("liveMatches") },
-                onMatchHistory = { navController.navigate("matchHistory") },
-                onOpenRooms = { navController.navigate("rooms") },
+                onOpenLive = { code -> navController.navigate("liveMatch/$code") },
+                onMatchHistory = { openTab("matchHistory") },
+                onOpenAccount = { navController.navigate("account") },
                 externalImportUri = pendingImportUri,
-                onExternalImportConsumed = onImportConsumed,
-                onOpenShareData = { navController.navigate("share") },
-                onOpenDashboard = { navController.navigate("overallDashboard") },
-                onOpenAccount = { navController.navigate("account") }
+                onExternalImportConsumed = onImportConsumed
             )
         }
 
@@ -159,17 +212,24 @@ fun CricketNavHost(
             val teamViewModel: TeamViewModel = viewModel(factory = factory)
             AccountScreen(
                 viewModel = teamViewModel,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = ::goBack,
                 onOpenPlayerProfiles = { navController.navigate("players") },
+                onOpenShareData = { navController.navigate("share") },
+                onOpenBackup = { navController.navigate("backup") },
                 onLogout = { loggedIn = false }
             )
+        }
+
+        composable("backup") {
+            val homeViewModel: HomeViewModel = viewModel(factory = factory)
+            BackupScreen(viewModel = homeViewModel, onNavigateBack = ::goBack)
         }
 
         composable("rooms") {
             val roomsViewModel: RoomsViewModel = viewModel(factory = factory)
             RoomsScreen(
                 viewModel = roomsViewModel,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = ::goBack,
                 onOpenRoom = { code -> navController.navigate("roomDetail/$code") }
             )
         }
@@ -183,7 +243,7 @@ fun CricketNavHost(
             RoomDetailScreen(
                 viewModel = roomsViewModel,
                 roomCode = code,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = ::goBack,
                 // req #5: a match started from inside a Room carries that room's code so it
                 // becomes a Room match — unlike Home's plain "Start Match" below, which never
                 // passes a roomCode and so always creates a purely local, single-device match.
@@ -196,9 +256,9 @@ fun CricketNavHost(
             val homeViewModel: HomeViewModel = viewModel(factory = factory)
             MatchHistoryScreen(
                 viewModel = homeViewModel,
-                onNavigateBack = { navController.popBackStack() },
                 onOpenMatch = { matchId -> navController.navigate("scoring/$matchId/0") },
                 onOpenDashboard = { matchId -> navController.navigate("dashboard/$matchId") },
+                onStartMatch = { navController.navigate("setup") },
                 allPhonesContent = {
                     val adminViewModel: AdminMatchesViewModel = viewModel(factory = factory)
                     AllPhonesMatches(
@@ -217,7 +277,7 @@ fun CricketNavHost(
                 matchKey = backStackEntry.arguments?.getString("key").orEmpty(),
                 playerMerges = { appContext.repository.getPlayerMerges() },
                 suggestion = { match -> AllMatches.suggestion(appContext.repository, appContext, match) },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = ::goBack
             )
         }
 
@@ -234,7 +294,7 @@ fun CricketNavHost(
                 viewModel = profilesViewModel,
                 openName = backStackEntry.arguments?.getString("name"),
                 openTeam = backStackEntry.arguments?.getString("team").orEmpty(),
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = ::goBack
             )
         }
 
@@ -247,7 +307,7 @@ fun CricketNavHost(
             MatchDashboardScreen(
                 viewModel = dashboardViewModel,
                 matchId = matchId,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = ::goBack
             )
         }
 
@@ -257,38 +317,30 @@ fun CricketNavHost(
             ShareDataScreen(
                 teamViewModel = teamViewModel,
                 homeViewModel = homeViewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = ::goBack
             )
         }
 
-        composable("playerStats") {
-            val playerStatsViewModel: PlayerStatsViewModel = viewModel(factory = factory)
-            PlayerStatsScreen(
-                viewModel = playerStatsViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onOpenPlayer = openPlayer
-            )
-        }
-
-        composable("rankings") {
+        composable("stats") {
             val playerStatsViewModel: PlayerStatsViewModel = viewModel(factory = factory)
             RankingsScreen(
                 viewModel = playerStatsViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onOpenPlayer = openPlayer
+                onOpenPlayer = openPlayer,
+                onOpenProfiles = { navController.navigate("players") },
+                onOpenDashboard = { navController.navigate("overallDashboard") }
             )
         }
 
         composable("overallDashboard") {
             val overallViewModel: OverallDashboardViewModel = viewModel(factory = factory)
-            OverallDashboardScreen(viewModel = overallViewModel, onNavigateBack = { navController.popBackStack() })
+            OverallDashboardScreen(viewModel = overallViewModel, onNavigateBack = ::goBack)
         }
 
         composable("liveMatches") {
             val liveViewModel: LiveMatchesViewModel = viewModel(factory = factory)
             LiveMatchesScreen(
                 viewModel = liveViewModel,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = ::goBack,
                 onOpenMatch = { code -> navController.navigate("liveMatch/$code") }
             )
         }
@@ -300,7 +352,7 @@ fun CricketNavHost(
             val takeover = remember { ScoringTakeover(appContext.repository, appContext) }
             LiveMatchDetailScreen(
                 code = backStackEntry.arguments?.getString("code").orEmpty(),
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = ::goBack,
                 onTakeOver = { code -> takeover.takeOver(code) },
                 onOpenScoring = { matchId ->
                     navController.navigate("scoring/$matchId/0") { popUpTo("home") }
@@ -310,10 +362,7 @@ fun CricketNavHost(
 
         composable("squads") {
             val squadViewModel: SquadViewModel = viewModel(factory = factory)
-            SquadScreen(
-                viewModel = squadViewModel,
-                onNavigateBack = { navController.popBackStack() }
-            )
+            SquadScreen(viewModel = squadViewModel)
         }
 
         composable(
@@ -336,8 +385,7 @@ fun CricketNavHost(
             MatchSetupScreen(
                 viewModel = setupViewModel,
                 roomCode = roomCode,
-                onNavigateBack = { navController.popBackStack() },
-                onManageSquads = { navController.navigate("squads") },
+                onNavigateBack = ::goBack,
                 onMatchStarted = { matchId, inningsId ->
                     navController.navigate("scoring/$matchId/$inningsId") {
                         popUpTo("home")
@@ -360,12 +408,38 @@ fun CricketNavHost(
                 viewModel = scoringViewModel,
                 matchId = matchId,
                 inningsId = inningsId,
-                onNavigateBack = {
-                    navController.navigate("home") {
-                        popUpTo("home") { inclusive = true }
-                    }
-                },
+                // Back to where the match was opened from: Home, Matches or a shared match.
+                onNavigateBack = ::goBack,
                 onOpenDashboard = { id -> navController.navigate("dashboard/$id") }
+            )
+        }
+    }
+    }
+}
+
+private class MainTab(val route: String, val label: String, val icon: ImageVector)
+
+private val MainTabs = listOf(
+    MainTab("home", "Home", Icons.Default.Home),
+    MainTab("matchHistory", "Matches", Icons.Default.History),
+    MainTab("stats", "Stats", Icons.Default.Leaderboard),
+    MainTab("squads", "Teams", Icons.Default.Groups)
+)
+
+@Composable
+private fun TabBar(current: String?, onOpen: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    NavigationBar(containerColor = c.surfaceContainer) {
+        MainTabs.forEach { tab ->
+            NavigationBarItem(
+                selected = tab.route == current,
+                onClick = { if (tab.route != current) onOpen(tab.route) },
+                icon = { Icon(tab.icon, contentDescription = null) },
+                label = { Text(tab.label) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = c.onPrimaryContainer, selectedTextColor = c.onSurface, indicatorColor = c.primaryContainer,
+                    unselectedIconColor = c.onSurfaceVariant, unselectedTextColor = c.onSurfaceVariant
+                )
             )
         }
     }

@@ -1,12 +1,18 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.ui.theme.cricket
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.produceState
+import android.util.LruCache
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,24 +30,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,7 +46,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -119,8 +114,12 @@ fun PlayerProfilesScreen(
 
     val open = state.open
     val editing = state.editing
+    // Set by the form as soon as something in it is changed.
+    var unsaved by remember(editing) { mutableStateOf(false) }
+    var askLeave by remember { mutableStateOf(false) }
     fun goBack() {
         when {
+            editing != null && unsaved -> askLeave = true
             editing != null -> viewModel.cancelEdit()
             open != null && openName == null -> viewModel.close()
             else -> onNavigateBack()
@@ -131,38 +130,18 @@ fun PlayerProfilesScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        when {
-                            editing != null -> if (editing.id.isBlank()) "Add profile" else "Edit profile"
-                            open != null -> open.name
-                            else -> "Player Profiles"
-                        }
-                    )
+            ScreenBar(
+                when {
+                    editing != null -> if (editing.id.isBlank()) "Add profile" else "Edit profile"
+                    open != null -> open.name
+                    else -> "Player profiles"
                 },
-                navigationIcon = {
-                    IconButton(onClick = { goBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+                onBack = { goBack() },
                 actions = {
-                    if (editing == null && open?.profile != null) {
-                        if (state.canEdit(open)) {
-                            IconButton(onClick = { viewModel.startEdit(open) }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit profile")
-                            }
-                        }
-                        if (state.canDelete) {
-                            IconButton(onClick = { confirmDelete = true }) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete profile",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
+                    if (editing == null && open?.profile != null) MoreMenu(buildList {
+                        if (state.canEdit(open)) add(MenuAction("Edit profile") { viewModel.startEdit(open) })
+                        if (state.canDelete) add(MenuAction("Delete profile", danger = true) { confirmDelete = true })
+                    })
                 }
             )
         },
@@ -185,6 +164,7 @@ fun PlayerProfilesScreen(
                     currentPhoto = if (open?.profile?.id == editing.id) state.openPhoto else null,
                     canSetOwner = state.canManage,
                     saving = state.saving,
+                    onChanged = { unsaved = it },
                     onSave = { profile, photo, remove -> viewModel.save(profile, photo, remove) }
                 )
                 open != null -> PlayerPage(
@@ -206,24 +186,18 @@ fun PlayerProfilesScreen(
         }
     }
 
-    if (confirmDelete && open?.profile != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${open.name}'s profile?") },
-            text = { Text("The photo and details are deleted for everyone. Matches and stats stay. This can't be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmDelete = false
-                        viewModel.deleteOpenProfile()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
-        )
-    }
+    if (askLeave) ConfirmDialog(
+        "Leave without saving?", "Your changes to this profile are lost.", confirm = "Leave", danger = true, dismiss = "Keep editing",
+        onDismiss = { askLeave = false }, onConfirm = { askLeave = false; viewModel.cancelEdit() }
+    )
+    if (confirmDelete && open?.profile != null) ConfirmDialog(
+        "Delete ${open.name}'s profile?", "The photo and details are deleted for everyone. Matches and stats stay. This can't be undone.",
+        confirm = "Delete", danger = true, onDismiss = { confirmDelete = false },
+        onConfirm = { confirmDelete = false; viewModel.deleteOpenProfile() }
+    )
 }
+
+private enum class PlayerSort(val label: String) { NAME("A to Z"), RUNS("Runs"), WICKETS("Wickets"), MATCHES("Matches") }
 
 // ------------------------------------------------------------------ list
 
@@ -235,13 +209,20 @@ private fun PlayerList(
     onOpen: (key: String) -> Unit
 ) {
     if (state.loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        LoadingRows(count = 8, rowHeight = 72)
         return
     }
     var search by rememberSaveable { mutableStateOf("") }
-    val shown = remember(state.players, search) {
+    var sort by rememberSaveable { mutableStateOf(PlayerSort.NAME) }
+    val shown = remember(state.players, search, sort) {
         val q = search.trim().lowercase()
-        state.players.filter { q.isEmpty() || q in it.name.lowercase() || q in it.team.lowercase() }
+        val found = state.players.filter { q.isEmpty() || q in it.name.lowercase() || q in it.team.lowercase() }
+        when (sort) {
+            PlayerSort.NAME -> found
+            PlayerSort.RUNS -> found.sortedByDescending { it.stats?.batting?.runs ?: 0 }
+            PlayerSort.WICKETS -> found.sortedByDescending { it.stats?.bowling?.wickets ?: 0 }
+            PlayerSort.MATCHES -> found.sortedByDescending { it.stats?.matches ?: 0 }
+        }
     }
     RefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) { LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -254,10 +235,12 @@ private fun PlayerList(
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = { Text("Search player or team") },
+                    placeholder = { Text("Search player or team") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                PillFlow { PlayerSort.entries.forEach { s -> Pill(s.label, sort == s) { sort = s } } }
                 state.cloudError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -274,9 +257,8 @@ private fun PlayerList(
             }
         }
         items(shown, key = { it.key }) { player ->
-            Card(onClick = { onOpen(player.key) }, modifier = Modifier.fillMaxWidth()) {
+            WicktCard(onClick = { onOpen(player.key) }, padding = PaddingValues(12.dp)) {
                 Row(
-                    Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -308,11 +290,19 @@ private fun PlayerList(
     } }
 }
 
-/** Round photo, or the player's initials when there is none. */
+/** Decoded photos, so scrolling back up doesn't decode them again. Up to 8 MB. */
+private val photoCache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** Round photo, or the player's initials when there is none (or until it is decoded). */
 @Composable
 private fun PlayerPhoto(base64: String?, name: String, size: Dp) {
-    val bitmap = remember(base64) {
-        base64?.takeIf { it.isNotBlank() }?.let { PhotoUtils.decode(it)?.asImageBitmap() }
+    val text = base64?.takeIf { it.isNotBlank() }
+    val bitmap by produceState(text?.let { photoCache.get(it) }, text) {
+        value = text?.let { t ->
+            photoCache.get(t) ?: withContext(Dispatchers.Default) { PhotoUtils.decode(t)?.asImageBitmap() }?.also { photoCache.put(t, it) }
+        }
     }
     PhotoCircle(bitmap, name, size)
 }
@@ -327,17 +317,7 @@ private fun PhotoCircle(bitmap: ImageBitmap?, name: String, size: Dp) {
             modifier = Modifier.size(size).clip(CircleShape)
         )
     } else {
-        Box(
-            modifier = Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                name.trim().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
-                style = if (size.value > 60f) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        }
+        Initials(name, size.value.toInt())
     }
 }
 
@@ -375,6 +355,16 @@ private fun PlayerPage(
             val line = listOf(player.team, profile?.playingRole.orEmpty()).filter { it.isNotBlank() }
             if (line.isNotEmpty()) {
                 Text(line.joinToString(" • "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        player.stats?.let { s ->
+            ScoreBoard {
+                Row(Modifier.fillMaxWidth()) {
+                    BoardNumber("${s.batting.runs}", "runs", Modifier.weight(1f))
+                    BoardNumber("${s.bowling.wickets}", "wickets", Modifier.weight(1f))
+                    BoardNumber("${s.matches}", if (s.matches == 1) "match" else "matches", Modifier.weight(1f))
+                }
             }
         }
 
@@ -443,7 +433,7 @@ private fun MatchByMatch(log: List<PlayerMatchLog.Entry>) {
                 )
                 Text(did.joinToString("  •  ").ifBlank { "Did not bat or bowl" }, style = MaterialTheme.typography.bodySmall)
             }
-            Divider()
+            Divider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (!showAll && log.size > 10) {
             TextButton(onClick = { showAll = true }) { Text("Show all ${log.size} matches") }
@@ -481,16 +471,19 @@ private fun CareerStats(s: PlayerStatsCalculator.PlayerCareerStats) {
 }
 
 @Composable
+private fun BoardNumber(value: String, label: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.displayMedium)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.cricket.onBoardQuiet)
+    }
+}
+
+@Composable
 private fun InfoSection(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Divider()
-            content()
-        }
+    WicktCard {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+        content()
     }
 }
 
@@ -527,6 +520,7 @@ private fun ProfileEditor(
     currentPhoto: String?,
     canSetOwner: Boolean,
     saving: Boolean,
+    onChanged: (Boolean) -> Unit,
     onSave: (profile: PlayerProfile, newPhoto: Uri?, removePhoto: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -550,6 +544,8 @@ private fun ProfileEditor(
             }.getOrNull()
         }
     }
+
+    LaunchedEffect(form, newPhoto, removed) { onChanged(form != initial || newPhoto != null || removed) }
 
     val dobWrong = form.dateOfBirth.isNotBlank() && PlayerProfile.ageOf(form.dateOfBirth) == null
     val mobileWrong = canSetOwner && form.ownerMobile.isNotBlank() && !UserProfileStore.isValidMobile(form.ownerMobile)
@@ -579,7 +575,7 @@ private fun ProfileEditor(
             }
         }
 
-        FormField("Player name *", form.name, { form = form.copy(name = capitalizeFirstLetter(it)) })
+        FormField("Player name", form.name, { form = form.copy(name = capitalizeFirstLetter(it)) })
         FormField(
             "Team", form.team, { form = form.copy(team = capitalizeFirstLetter(it)) },
             hint = "Use the same name and team as in the matches, so the career numbers show up."
@@ -592,10 +588,7 @@ private fun ProfileEditor(
             { v -> form = form.copy(jerseyNumber = v.filter { it.isDigit() }.take(3)) },
             keyboard = KeyboardType.Number
         )
-        FormField(
-            "Date of birth (DD/MM/YYYY)", form.dateOfBirth, { form = form.copy(dateOfBirth = it.take(10)) },
-            error = if (dobWrong) "Enter a real date, like 25/08/1998." else null
-        )
+        BirthDateField(form.dateOfBirth, wrong = dobWrong) { form = form.copy(dateOfBirth = it) }
         FormField("Birth place", form.birthPlace, { form = form.copy(birthPlace = capitalizeFirstLetter(it)) })
         FormField("About", form.about, { form = form.copy(about = it.take(500)) }, singleLine = false)
         if (canSetOwner) {
@@ -606,11 +599,40 @@ private fun ProfileEditor(
                 error = if (mobileWrong) "Enter a 10-digit mobile number." else null
             )
         }
-        Button(
-            onClick = { onSave(form, newPhoto, removed) },
-            enabled = !saving && form.name.isNotBlank() && !dobWrong && !mobileWrong,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (saving) "Saving…" else "Save profile") }
+        WideButton(
+            if (saving) "Saving…" else "Save profile", onClick = { onSave(form, newPhoto, removed) },
+            enabled = !saving && form.name.isNotBlank() && !dobWrong && !mobileWrong
+        )
+    }
+}
+
+/** Kept as DD/MM/YYYY, as before; chosen in a calendar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BirthDateField(value: String, wrong: Boolean, onChange: (String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    PickField("Date of birth", value, "Not set", onClick = { open = true })
+    if (wrong) ErrorText("This isn't a real date. Tap to choose it again.")
+    if (open) {
+        val format = remember { utcFormat("dd/MM/yyyy") }
+        val thisYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+        // The calendar can't open on a year outside its range (a mistyped old date).
+        val current = remember(value) {
+            runCatching { format.parse(value)?.time }.getOrNull()
+                ?.takeIf { utcFormat("yyyy").format(Date(it)).toInt() in 1930..thisYear }
+        }
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = current, yearRange = 1930..thisYear,
+            // Opens where most players' birthdays are, not on today.
+            initialDisplayedMonthMillis = current ?: format.parse("01/01/2000")?.time
+        )
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = { state.selectedDateMillis?.let { onChange(format.format(Date(it))) }; open = false }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { onChange(""); open = false }) { Text("Clear") } }
+        ) { DatePicker(state = state) }
     }
 }
 
@@ -624,53 +646,21 @@ private fun FormField(
     hint: String? = null,
     error: String? = null
 ) {
-    Column {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            label = { Text(label) },
-            singleLine = singleLine,
-            minLines = if (singleLine) 1 else 3,
-            maxLines = if (singleLine) 1 else 6,
-            isError = error != null,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, keyboardType = keyboard),
-            modifier = Modifier.fillMaxWidth()
-        )
-        (error ?: hint)?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    val note = error ?: hint
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else 3,
+        maxLines = if (singleLine) 1 else 6,
+        isError = error != null,
+        supportingText = if (note != null) ({ Text(note) }) else null,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, keyboardType = keyboard),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChoiceField(label: String, value: String, options: List<String>, onChange: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = value.ifBlank { "Not set" },
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor().fillMaxWidth()
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            (listOf("") + options).forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.ifBlank { "Not set" }) },
-                    onClick = {
-                        onChange(option)
-                        expanded = false
-                    }
-                )
-                DropdownItemDivider()
-            }
-        }
-    }
-}
+private fun ChoiceField(label: String, value: String, options: List<String>, onChange: (String) -> Unit) =
+    ListPickField(label, value, listOf("") + options, onPick = onChange)

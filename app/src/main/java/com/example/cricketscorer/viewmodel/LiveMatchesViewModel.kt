@@ -21,8 +21,6 @@ class LiveMatchesViewModel : ViewModel() {
 
     private var listener: ListenerRegistration? = null
 
-    init { start() }
-
     fun start() {
         listener?.remove()
         _state.value = _state.value.copy(loading = true, error = null)
@@ -35,6 +33,12 @@ class LiveMatchesViewModel : ViewModel() {
             _state.value = LiveMatchesUiState(loading = false, error = "Live matches unavailable")
             null
         }
+    }
+
+    /** Home listens only while it is on screen, to save battery and data. */
+    fun stop() {
+        listener?.remove()
+        listener = null
     }
 
     override fun onCleared() {

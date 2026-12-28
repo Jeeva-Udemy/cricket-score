@@ -1,6 +1,7 @@
 package com.example.cricketscorer.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cricketscorer.data.BackupSnapshot
@@ -19,6 +20,8 @@ import com.example.cricketscorer.model.DismissedEnd
 import com.example.cricketscorer.model.ExtraType
 import com.example.cricketscorer.model.WicketType
 import com.example.cricketscorer.stats.CreasePositions
+import com.example.cricketscorer.stats.MatchCards
+import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.stats.ScorecardCalculator
 import com.example.cricketscorer.sync.CloudSync
 import com.example.cricketscorer.sync.ScoringTakeover
@@ -70,6 +73,11 @@ data class OverSummary(
     val balls: List<BallEventEntity>
 )
 
+/**
+ * Derived lists below are `by lazy`: each is worked out at most once per state (once per ball),
+ * however often the screen redraws. @Immutable lets Compose skip parts that did not change.
+ */
+@Immutable
 data class ScoringUiState(
     val match: MatchEntity? = null,
     val allInnings: List<InningsEntity> = emptyList(),
@@ -106,13 +114,15 @@ data class ScoringUiState(
     val refreshing: Boolean = false
 ) {
     /** The phone that took over all scoring of this match ("Score from this phone"), if any. */
-    val takeoverDeviceId: String?
-        get() = room?.takeIf { it.scorerMatchCreatedAt != null && it.scorerMatchCreatedAt == match?.createdAt }
-            ?.scorerDeviceId
+    val takeoverDeviceId: String? by lazy(LazyThreadSafetyMode.NONE) {
+        room?.takeIf { it.scorerMatchCreatedAt != null && it.scorerMatchCreatedAt == match?.createdAt }
+        ?.scorerDeviceId
+    }
 
     /** This is a copy of a match another phone created (downloaded by Team Sharing). */
-    private val isOtherPhonesMatch: Boolean
-        get() = match?.originDeviceId?.let { it != myDeviceId } ?: false
+    private val isOtherPhonesMatch: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        match?.originDeviceId?.let { it != myDeviceId } ?: false
+    }
 
     /** True when more than one phone is involved with this match — then only one of them may
      *  enter the score at a time. A match only this phone knows about is always editable. */
@@ -130,15 +140,14 @@ data class ScoringUiState(
      *
      * Fails "open" (editable) when we can't tell (old matches), so nobody gets locked out.
      */
-    val canEditScore: Boolean
-        get() {
-            takeoverDeviceId?.let { return it == myDeviceId }
-            if (match?.shareCode == null) return !isOtherPhonesMatch
-            room?.let { if (it.slotsFilled > 0 && !it.hasDevice(myDeviceId)) return false }
-            val team = myTeam ?: return true
-            val battingTeam = currentInnings?.battingTeam ?: return true
-            return battingTeam == team
-        }
+    val canEditScore: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        takeoverDeviceId?.let { return@lazy it == myDeviceId }
+        if (match?.shareCode == null) return@lazy !isOtherPhonesMatch
+        room?.let { if (it.slotsFilled > 0 && !it.hasDevice(myDeviceId)) return@lazy false }
+        val team = myTeam ?: return@lazy true
+        val battingTeam = currentInnings?.battingTeam ?: return@lazy true
+        return@lazy battingTeam == team
+    }
 
     /** Who is scoring, for the view-only messages. */
     val otherScorerName: String
@@ -161,15 +170,14 @@ data class ScoringUiState(
      * untouched placeholder names with zero balls bowled" fixes that for both devices, and
      * also works correctly for a purely local/unshared match.
      */
-    val showOpeningPlayersPrompt: Boolean
-        get() {
-            val inn = currentInnings ?: return false
-            if (!isCurrentInningsLive || !canEditScore) return false
-            if (selectedInningsBallEvents.isNotEmpty()) return false
-            return inn.strikerName == "Batsman 1" &&
-                inn.nonStrikerName == "Batsman 2" &&
-                inn.currentBowlerName == "Bowler 1"
-        }
+    val showOpeningPlayersPrompt: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy false
+        if (!isCurrentInningsLive || !canEditScore) return@lazy false
+        if (selectedInningsBallEvents.isNotEmpty()) return@lazy false
+        return@lazy inn.strikerName == "Batsman 1" &&
+            inn.nonStrikerName == "Batsman 2" &&
+            inn.currentBowlerName == "Bowler 1"
+    }
     /**
      * True while an over has just finished and the bowler for the NEXT over hasn't been chosen
      * yet. Derived from data (not a one-shot UI flag) so leaving the scoring screen and coming
@@ -177,216 +185,228 @@ data class ScoringUiState(
      * current bowler is still whoever bowled the last ball until a different bowler is chosen
      * (the same bowler can't bowl two overs in a row, so a different name = already picked).
      */
-    val needsBowlerForNewOver: Boolean
-        get() {
-            val inn = currentInnings ?: return false
-            if (inn.completedOvers <= 0 || inn.ballsThisOver != 0) return false
-            // Bug fix: a Wide / No-ball as the FIRST ball of a new over leaves ballsThisOver at
-            // 0 (it isn't a legal ball), and that ball was bowled by the NEW bowler — so the old
-            // "current bowler == bowler of the last ball" test wrongly came out true again and
-            // re-opened the mandatory popup. Any delivery already recorded in this over means
-            // the new over's bowler has been chosen.
-            if (newOverStarted) return false
-            val lastBowler = previousOverBowler ?: return false
-            return inn.currentBowlerName.isBlank() || inn.currentBowlerName == lastBowler
-        }
+    val needsBowlerForNewOver: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy false
+        if (inn.completedOvers <= 0 || inn.ballsThisOver != 0) return@lazy false
+        // Bug fix: a Wide / No-ball as the FIRST ball of a new over leaves ballsThisOver at
+        // 0 (it isn't a legal ball), and that ball was bowled by the NEW bowler — so the old
+        // "current bowler == bowler of the last ball" test wrongly came out true again and
+        // re-opened the mandatory popup. Any delivery already recorded in this over means
+        // the new over's bowler has been chosen.
+        if (newOverStarted) return@lazy false
+        val lastBowler = previousOverBowler ?: return@lazy false
+        return@lazy inn.currentBowlerName.isBlank() || inn.currentBowlerName == lastBowler
+    }
 
     /** True once any delivery (legal or not — wides/no-balls included) has been recorded in
      *  the over currently in progress. */
-    val newOverStarted: Boolean
-        get() {
-            val inn = currentInnings ?: return false
-            return selectedInningsBallEvents.any { it.overNumber == inn.completedOvers }
-        }
+    val newOverStarted: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy false
+        return@lazy selectedInningsBallEvents.any { it.overNumber == inn.completedOvers }
+    }
 
     /** Bowler who bowled the last ball of the previous (completed) over, if any. */
-    val previousOverBowler: String?
-        get() {
-            val inn = currentInnings ?: return null
-            if (inn.completedOvers <= 0) return null
-            return selectedInningsBallEvents
-                .filter { it.overNumber == inn.completedOvers - 1 }
-                .maxByOrNull { it.ballId }?.bowlerName
+    val previousOverBowler: String? by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy null
+        if (inn.completedOvers <= 0) return@lazy null
+        return@lazy selectedInningsBallEvents
+            .filter { it.overNumber == inn.completedOvers - 1 }
+            .maxByOrNull { it.ballId }?.bowlerName
+    }
+    val currentInnings: InningsEntity? by lazy(LazyThreadSafetyMode.NONE) {
+        if (allInnings.isEmpty()) return@lazy null
+        val activeNumber = match?.currentInningsNumber ?: 1
+        // req #3: once a Super Over is under way (innings 3+), the 1st/2nd innings tab
+        // toggle no longer applies — always show the live Super Over innings directly
+        // instead of whatever selectedTabIndex happened to be left on.
+        if (activeNumber >= 3) {
+            return@lazy allInnings.firstOrNull { it.inningsNumber == activeNumber } ?: allInnings.lastOrNull()
         }
-    val currentInnings: InningsEntity?
-        get() {
-            if (allInnings.isEmpty()) return null
-            val activeNumber = match?.currentInningsNumber ?: 1
-            // req #3: once a Super Over is under way (innings 3+), the 1st/2nd innings tab
-            // toggle no longer applies — always show the live Super Over innings directly
-            // instead of whatever selectedTabIndex happened to be left on.
-            if (activeNumber >= 3) {
-                return allInnings.firstOrNull { it.inningsNumber == activeNumber } ?: allInnings.lastOrNull()
-            }
-            val targetNum = if (selectedTabIndex == 1) 2 else 1
-            return allInnings.firstOrNull { it.inningsNumber == targetNum }
-                ?: allInnings.lastOrNull()
-        }
+        val targetNum = if (selectedTabIndex == 1) 2 else 1
+        return@lazy allInnings.firstOrNull { it.inningsNumber == targetNum }
+            ?: allInnings.lastOrNull()
+    }
 
-    val liveInnings: InningsEntity?
-        get() {
-            if (allInnings.isEmpty()) return null
-            val activeNumber = match?.currentInningsNumber ?: 1
-            return allInnings.firstOrNull { it.inningsNumber == activeNumber }
-                ?: allInnings.lastOrNull()
-        }
+    val liveInnings: InningsEntity? by lazy(LazyThreadSafetyMode.NONE) {
+        if (allInnings.isEmpty()) return@lazy null
+        val activeNumber = match?.currentInningsNumber ?: 1
+        return@lazy allInnings.firstOrNull { it.inningsNumber == activeNumber }
+            ?: allInnings.lastOrNull()
+    }
 
-    val isCurrentInningsLive: Boolean
-        get() {
-            val curr = currentInnings ?: return false
-            val live = liveInnings ?: return false
-            return curr.inningsNumber == live.inningsNumber && match?.isCompleted == false && !curr.isCompleted
-        }
+    val isCurrentInningsLive: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        val curr = currentInnings ?: return@lazy false
+        val live = liveInnings ?: return@lazy false
+        return@lazy curr.inningsNumber == live.inningsNumber && match?.isCompleted == false && !curr.isCompleted
+    }
 
-    val selectedInningsBallEvents: List<BallEventEntity>
-        get() {
-            val innId = currentInnings?.inningsId ?: return emptyList()
-            return allBallEvents[innId] ?: emptyList()
-        }
+    val selectedInningsBallEvents: List<BallEventEntity> by lazy(LazyThreadSafetyMode.NONE) {
+        val innId = currentInnings?.inningsId ?: return@lazy emptyList()
+        return@lazy allBallEvents[innId] ?: emptyList()
+    }
 
-    val currentOverBalls: List<BallEventEntity>
-        get() {
-            val inn = currentInnings ?: return emptyList()
-            return selectedInningsBallEvents.filter { it.overNumber == inn.completedOvers }
-        }
+    val currentOverBalls: List<BallEventEntity> by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy emptyList()
+        return@lazy selectedInningsBallEvents.filter { it.overNumber == inn.completedOvers }
+    }
 
-    val existingBowlers: List<String>
-        get() {
-            val balls = selectedInningsBallEvents
-            val fromBalls = balls.map { it.bowlerName }.filter { it.isNotBlank() }
-            val inn = currentInnings
-            val current = inn?.currentBowlerName ?: ""
-            val set = mutableSetOf<String>()
-            if (current.isNotBlank()) set.add(current)
-            set.addAll(fromBalls)
-            set.addAll(bowlingSquadPlayerNames)
-            // req #1: "the dropdown just like we have for Squad" even when this match has no
-            // saved squad linked — fall back to every name ever typed anywhere in the app so a
-            // name only has to be typed once, ever. Only when there's genuinely no squad linked
-            // to the bowling side, though — otherwise every name ever typed across every match/
-            // squad in the whole app leaked into a squad-linked match's own bowler picker (bug:
-            // picking Squad 3 + Squad 4 for a match still offered Squad 1/2's players too).
-            if (inn?.bowlingSquadId == null) set.addAll(recentPlayerNames)
-            // req #2: "the same bowler can't bowl the continuous overs" — once their over has
-            // completed and the new over hasn't started yet (no ball bowled), they must not be
-            // offered again for the very next over. While their own over is still IN progress,
-            // though, they stay in the list — that's what lets a mis-typed bowler name be
-            // corrected mid-over via the manual "Change Bowler" button without this rule
-            // getting in the way.
-            // Only the bowler of the PREVIOUS over is excluded, and only until the new over has
-            // started — a wide/no-ball as the new over's first ball leaves ballsThisOver at 0,
-            // which used to hide the new bowler from their own list.
-            val prev = previousOverBowler
-            val justFinishedOwnOver = inn != null && inn.completedOvers > 0 &&
-                inn.ballsThisOver == 0 && !newOverStarted
-            if (justFinishedOwnOver && prev != null && prev.isNotBlank()) {
-                set.remove(prev)
-            }
-            return set.toList()
+    val existingBowlers: List<String> by lazy(LazyThreadSafetyMode.NONE) {
+        val balls = selectedInningsBallEvents
+        val fromBalls = balls.map { it.bowlerName }.filter { it.isNotBlank() }
+        val inn = currentInnings
+        val current = inn?.currentBowlerName ?: ""
+        val set = mutableSetOf<String>()
+        if (current.isNotBlank()) set.add(current)
+        set.addAll(fromBalls)
+        set.addAll(bowlingSquadPlayerNames)
+        // req #1: "the dropdown just like we have for Squad" even when this match has no
+        // saved squad linked — fall back to every name ever typed anywhere in the app so a
+        // name only has to be typed once, ever. Only when there's genuinely no squad linked
+        // to the bowling side, though — otherwise every name ever typed across every match/
+        // squad in the whole app leaked into a squad-linked match's own bowler picker (bug:
+        // picking Squad 3 + Squad 4 for a match still offered Squad 1/2's players too).
+        if (inn?.bowlingSquadId == null) set.addAll(recentPlayerNames)
+        // req #2: "the same bowler can't bowl the continuous overs" — once their over has
+        // completed and the new over hasn't started yet (no ball bowled), they must not be
+        // offered again for the very next over. While their own over is still IN progress,
+        // though, they stay in the list — that's what lets a mis-typed bowler name be
+        // corrected mid-over via the manual "Change Bowler" button without this rule
+        // getting in the way.
+        // Only the bowler of the PREVIOUS over is excluded, and only until the new over has
+        // started — a wide/no-ball as the new over's first ball leaves ballsThisOver at 0,
+        // which used to hide the new bowler from their own list.
+        val prev = previousOverBowler
+        val justFinishedOwnOver = inn != null && inn.completedOvers > 0 &&
+            inn.ballsThisOver == 0 && !newOverStarted
+        if (justFinishedOwnOver && prev != null && prev.isNotBlank()) {
+            set.remove(prev)
         }
+        return@lazy set.toList()
+    }
 
     /** Fielding side, offered as catcher / wicketkeeper / run-out fielder in the Wicket dialog. */
-    val fielderNames: List<String>
-        get() {
-            val inn = currentInnings ?: return emptyList()
-            val balls = selectedInningsBallEvents
-            val names = linkedSetOf<String>()
-            names += bowlingSquadPlayerNames
-            names += inn.currentBowlerName
-            balls.forEach { names += it.bowlerName; names += it.fielderName; names += it.fielder2Name }
-            // Same "no saved squad" fallback as existingBowlers — minus this innings' batsmen.
-            if (inn.bowlingSquadId == null) {
-                val batting = outBatsmanNames + inn.strikerName + inn.nonStrikerName + battingSquadPlayerNames
-                names += recentPlayerNames.filter { it !in batting }
-            }
-            return names.filter { it.isNotBlank() }
+    val fielderNames: List<String> by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy emptyList()
+        val balls = selectedInningsBallEvents
+        val names = linkedSetOf<String>()
+        names += bowlingSquadPlayerNames
+        names += inn.currentBowlerName
+        balls.forEach { names += it.bowlerName; names += it.fielderName; names += it.fielder2Name }
+        // Same "no saved squad" fallback as existingBowlers — minus this innings' batsmen.
+        if (inn.bowlingSquadId == null) {
+            val batting = outBatsmanNames + inn.strikerName + inn.nonStrikerName + battingSquadPlayerNames
+            names += recentPlayerNames.filter { it !in batting }
         }
+        return@lazy names.filter { it.isNotBlank() }
+    }
 
     /** Names of batsmen already dismissed this innings, so they aren't offered again. */
-    val outBatsmanNames: Set<String>
-        get() = selectedInningsBallEvents
-            .filter { it.isWicket }
-            .map { ScorecardCalculator.dismissedName(it) }
-            .filter { it.isNotBlank() }
-            .toSet()
+    val outBatsmanNames: Set<String> by lazy(LazyThreadSafetyMode.NONE) {
+        selectedInningsBallEvents
+        .filter { it.isWicket }
+        .map { ScorecardCalculator.dismissedName(it) }
+        .filter { it.isNotBlank() }
+        .toSet()
+    }
 
     /** Squad players not currently batting and not yet out — offered as "incoming batsman" chips. */
-    val availableIncomingBatsmen: List<String>
-        get() {
-            val inn = currentInnings
-            val onCrease = setOfNotNull(inn?.strikerName, inn?.nonStrikerName)
-            // req #1: same "no saved squad" fallback as existingBowlers above — remembered
-            // names are still excluded if they're already batting or already out this innings.
-            // Bug fix: only fall back to the app-wide recent-names set when the batting side
-            // has no squad actually linked — a linked squad's own roster shouldn't be diluted
-            // with players from every other squad/match ever scored on this device.
-            val pool = battingSquadPlayerNames.toSet() +
-                (if (inn?.battingSquadId == null) recentPlayerNames else emptySet())
-            return pool.filter { it !in onCrease && it !in outBatsmanNames }
-        }
+    val availableIncomingBatsmen: List<String> by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings
+        val onCrease = setOfNotNull(inn?.strikerName, inn?.nonStrikerName)
+        // req #1: same "no saved squad" fallback as existingBowlers above — remembered
+        // names are still excluded if they're already batting or already out this innings.
+        // Bug fix: only fall back to the app-wide recent-names set when the batting side
+        // has no squad actually linked — a linked squad's own roster shouldn't be diluted
+        // with players from every other squad/match ever scored on this device.
+        val pool = battingSquadPlayerNames.toSet() +
+            (if (inn?.battingSquadId == null) recentPlayerNames else emptySet())
+        return@lazy pool.filter { it !in onCrease && it !in outBatsmanNames }
+    }
 
-    val overSummaries: List<OverSummary>
-        get() {
-            val balls = selectedInningsBallEvents
-            if (balls.isEmpty()) return emptyList()
+    val overSummaries: List<OverSummary> by lazy(LazyThreadSafetyMode.NONE) {
+        val balls = selectedInningsBallEvents
+        if (balls.isEmpty()) return@lazy emptyList()
 
-            val grouped = balls.groupBy { it.overNumber }.toSortedMap()
-            val summaries = mutableListOf<OverSummary>()
-            var runAccumulator = 0
-            var wicketAccumulator = 0
+        val grouped = balls.groupBy { it.overNumber }.toSortedMap()
+        val summaries = mutableListOf<OverSummary>()
+        var runAccumulator = 0
+        var wicketAccumulator = 0
 
-            for ((overNum, overBalls) in grouped) {
-                val runs = overBalls.sumOf { it.runsScored + it.extraRuns }
-                val wickets = overBalls.count { it.isWicket }
-                runAccumulator += runs
-                wicketAccumulator += wickets
-                val bowler = overBalls.firstOrNull()?.bowlerName ?: "Bowler"
+        for ((overNum, overBalls) in grouped) {
+            val runs = overBalls.sumOf { it.runsScored + it.extraRuns }
+            val wickets = overBalls.count { it.isWicket }
+            runAccumulator += runs
+            wicketAccumulator += wickets
+            val bowler = overBalls.firstOrNull()?.bowlerName ?: "Bowler"
 
-                summaries.add(
-                    OverSummary(
-                        overNumber = overNum + 1,
-                        bowlerName = bowler,
-                        runsInOver = runs,
-                        wicketsInOver = wickets,
-                        cumulativeRuns = runAccumulator,
-                        cumulativeWickets = wicketAccumulator,
-                        balls = overBalls
-                    )
+            summaries.add(
+                OverSummary(
+                    overNumber = overNum + 1,
+                    bowlerName = bowler,
+                    runsInOver = runs,
+                    wicketsInOver = wickets,
+                    cumulativeRuns = runAccumulator,
+                    cumulativeWickets = wicketAccumulator,
+                    balls = overBalls
                 )
-            }
-            return summaries
+            )
         }
+        return@lazy summaries
+    }
 
     /** Delegates to [ScorecardCalculator] (shared with the Match Dashboard). Run-out fix:
      *  the batsman shown as out is the one actually dismissed, not whoever was on strike. */
-    val batsmanStats: List<BatsmanStat>
-        get() {
-            val inn = currentInnings ?: return emptyList()
-            return ScorecardCalculator.battingLines(inn, selectedInningsBallEvents).map { line ->
-                BatsmanStat(
-                    name = line.name,
-                    runs = line.runs,
-                    ballsFaced = line.balls,
-                    fours = line.fours,
-                    sixes = line.sixes,
-                    strikeRate = line.strikeRate,
-                    dismissalInfo = line.dismissal
-                )
-            }
-        }
-
-    /** Run-outs are no longer credited to the bowler as wickets. */
-    val bowlerStats: List<BowlerStat>
-        get() = ScorecardCalculator.bowlingLines(selectedInningsBallEvents).map { line ->
-            BowlerStat(
+    val batsmanStats: List<BatsmanStat> by lazy(LazyThreadSafetyMode.NONE) {
+        val inn = currentInnings ?: return@lazy emptyList()
+        return@lazy ScorecardCalculator.battingLines(inn, selectedInningsBallEvents).map { line ->
+            BatsmanStat(
                 name = line.name,
-                oversBowled = line.overs,
-                maidens = line.maidens,
-                runsConceded = line.runs,
-                wickets = line.wickets,
-                economy = line.economy
+                runs = line.runs,
+                ballsFaced = line.balls,
+                fours = line.fours,
+                sixes = line.sixes,
+                strikeRate = line.strikeRate,
+                dismissalInfo = line.dismissal
             )
         }
+    }
+
+    /** Run-outs are no longer credited to the bowler as wickets. */
+    val bowlerStats: List<BowlerStat> by lazy(LazyThreadSafetyMode.NONE) {
+        ScorecardCalculator.bowlingLines(selectedInningsBallEvents).map { line ->
+        BowlerStat(
+            name = line.name,
+            oversBowled = line.overs,
+            maidens = line.maidens,
+            runsConceded = line.runs,
+            wickets = line.wickets,
+            economy = line.economy
+        )
+    }
+    }
+
+    /** Last ball of the live innings, for the Undo button. */
+    val lastBall: BallEventEntity?
+        get() = liveInnings?.let { allBallEvents[it.inningsId] }?.maxByOrNull { it.ballId }
+
+    /** Wickets that end the innings: one fewer than the players per side, 2 in a Super Over. */
+    val maxWickets: Int
+        get() = if (currentInnings?.isSuperOver == true) 2 else (match?.playersPerTeam ?: 11) - 1
+
+    /** True when the next wicket is the last one: nobody comes in after it. */
+    val isLastWicket: Boolean get() = (currentInnings?.wickets ?: 0) + 1 >= maxWickets
+
+    /** Runs an over still needed by the chasing side. */
+    val requiredRate: Double?
+        get() {
+            val balls = ballsRemaining ?: return null
+            val runs = runsNeeded ?: return null
+            return if (balls <= 0) null else runs * 6.0 / balls
+        }
+
+    /** The bowler now bowling, once they have bowled a ball. */
+    val currentBowlerFigures: BowlerStat?
+        get() = currentInnings?.let { inn -> bowlerStats.firstOrNull { it.name == inn.currentBowlerName } }
 
     val oversDisplay: String
         get() {
@@ -429,16 +449,15 @@ data class ScoringUiState(
      * Compared straight from the innings data rather than parsed out of [resultSummary] text,
      * so it also naturally re-offers a further Super Over if one itself ends tied too.
      */
-    val canStartSuperOver: Boolean
-        get() {
-            val m = match ?: return false
-            if (!m.isCompleted) return false
-            val lastNum = m.currentInningsNumber
-            if (lastNum < 2 || lastNum % 2 != 0) return false
-            val firstOfPair = allInnings.firstOrNull { it.inningsNumber == lastNum - 1 } ?: return false
-            val secondOfPair = allInnings.firstOrNull { it.inningsNumber == lastNum } ?: return false
-            return firstOfPair.totalRuns == secondOfPair.totalRuns
-        }
+    val canStartSuperOver: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        val m = match ?: return@lazy false
+        if (!m.isCompleted) return@lazy false
+        val lastNum = m.currentInningsNumber
+        if (lastNum < 2 || lastNum % 2 != 0) return@lazy false
+        val firstOfPair = allInnings.firstOrNull { it.inningsNumber == lastNum - 1 } ?: return@lazy false
+        val secondOfPair = allInnings.firstOrNull { it.inningsNumber == lastNum } ?: return@lazy false
+        return@lazy firstOfPair.totalRuns == secondOfPair.totalRuns
+    }
 }
 
 class ScoringViewModel(
@@ -907,6 +926,24 @@ class ScoringViewModel(
         }
     }
 
+    /** The two batters change ends, e.g. after a mistake in who was on strike. */
+    fun swapStrike() {
+        viewModelScope.launch {
+            val inn = fetchLiveInnings() ?: return@launch
+            if (inn.isCompleted) return@launch
+            repository.updateInnings(
+                inn.copy(
+                    strikerName = inn.nonStrikerName, nonStrikerName = inn.strikerName,
+                    strikerBatsmanNumber = inn.nonStrikerBatsmanNumber, nonStrikerBatsmanNumber = inn.strikerBatsmanNumber
+                )
+            )
+        }
+    }
+
+    /** For the "match complete" card. */
+    suspend fun playerOfTheMatch(): PlayerStatsCalculator.PlayerAward? =
+        _uiState.value.match?.let { MatchCards.load(repository, it).playerOfTheMatch }
+
     fun updateBowlerName(bowlerName: String) {
         RecentPlayersStore.addName(appContext, bowlerName)
         refreshRecentPlayerNames()
@@ -958,7 +995,15 @@ class ScoringViewModel(
         }
     }
 
+    /** Set while a ball is being saved, so a second tap can't record it twice. */
+    private var savingBall = false
+    private var lastRunTapAt = 0L
+
     fun recordRuns(runs: Int) {
+        // Two taps this close together are one shaky finger, not two balls.
+        val now = System.currentTimeMillis()
+        if (now - lastRunTapAt < 350L) return
+        lastRunTapAt = now
         applyDelivery(runs = runs, extraType = ExtraType.NONE, extraRuns = 0, wicketType = WicketType.NONE, isWicket = false)
     }
 
@@ -1104,7 +1149,9 @@ class ScoringViewModel(
         fielderName: String = "",
         fielder2Name: String = ""
     ) {
-        viewModelScope.launch {
+        if (savingBall) return
+        savingBall = true
+        viewModelScope.launch { try {
             // Always read fresh from DB — never rely on stale UI state
             val match = repository.getMatch(matchId) ?: return@launch
             val allInningsInDb = repository.getInningsForMatch(matchId)
@@ -1171,7 +1218,10 @@ class ScoringViewModel(
             var nextBatsmanNum = innings.nextBatsmanNumber
             val newWickets = innings.wickets + if (isWicket) 1 else 0
 
-            if (isWicket) {
+            val wicketsLimit = if (innings.isSuperOver) 2 else match.playersPerTeam - 1
+            if (isWicket && incomingBatsmanName.isBlank() && newWickets >= wicketsLimit) {
+                // All out: nobody comes in, so the two names at the crease stay as they are.
+            } else if (isWicket) {
                 // Run-out fix: the dismissed batsman is picked by name in the Wicket dialog
                 // ([dismissedEnd] = their role when this ball was bowled), and the scorer
                 // chooses which end the new batsman comes in at — see CreasePositions.
@@ -1255,7 +1305,9 @@ class ScoringViewModel(
             updatedInnings = updatedInnings.copy(isCompleted = true)
             repository.recordBall(ballEvent, updatedInnings)
             finishInnings(match, updatedInnings)
-        }
+        } finally {
+            savingBall = false
+        } }
     }
 
     /**

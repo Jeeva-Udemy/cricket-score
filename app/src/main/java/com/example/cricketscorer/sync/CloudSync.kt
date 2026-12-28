@@ -1,5 +1,10 @@
 package com.example.cricketscorer.sync
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.Executors
+import android.os.Looper
+import android.os.Handler
 import com.example.cricketscorer.backup.BackupSerializer
 import com.example.cricketscorer.data.BackupSnapshot
 import com.google.firebase.firestore.DocumentSnapshot
@@ -49,6 +54,13 @@ object CloudSync {
     private const val FIELD_PAYLOAD = "payload"
     private const val FIELD_UPDATED_AT = "updatedAt"
     private const val FIELD_UPDATED_BY = "updatedBy"
+
+    // A live match is one JSON text that grows with every ball. Reading it takes long enough to
+    // make the screen stutter, so it is read on this thread (one thread: updates stay in order)
+    // and only the result is handed to the main thread.
+    private val readerThread = Executors.newSingleThreadExecutor()
+    private val mainThread by lazy { Handler(Looper.getMainLooper()) }
+    private fun onMain(block: () -> Unit) { mainThread.post { block() } }
 
     private fun matches() = FirebaseFirestore.getInstance().collection(COLLECTION)
 
@@ -191,13 +203,13 @@ object CloudSync {
         onUpdate: (BackupSnapshot) -> Unit,
         onError: (String) -> Unit
     ): ListenerRegistration {
-        return matches().document(code).addSnapshotListener { snap, error ->
-            if (error != null) { onError(error.message ?: "Couldn't load match"); return@addSnapshotListener }
-            if (snap == null || !snap.exists()) { onError("This match is no longer live."); return@addSnapshotListener }
-            val payload = snap.getString(FIELD_PAYLOAD) ?: run { onError("Scorecard not available yet."); return@addSnapshotListener }
+        return matches().document(code).addSnapshotListener(readerThread) { snap, error ->
+            if (error != null) { onMain { onError(error.message ?: "Couldn't load match") }; return@addSnapshotListener }
+            if (snap == null || !snap.exists()) { onMain { onError("This match is no longer live.") }; return@addSnapshotListener }
+            val payload = snap.getString(FIELD_PAYLOAD) ?: run { onMain { onError("Scorecard not available yet.") }; return@addSnapshotListener }
             runCatching { BackupSerializer.fromJson(payload) }
-                .onSuccess(onUpdate)
-                .onFailure { onError("Couldn't read match data.") }
+                .onSuccess { match -> onMain { onUpdate(match) } }
+                .onFailure { onMain { onError("Couldn't read match data.") } }
         }
     }
 
@@ -332,7 +344,7 @@ object CloudSync {
         val doc = matches().document(shareCode).get().await()
         if (!doc.exists()) return null
         val payload = doc.getString(FIELD_PAYLOAD) ?: return null
-        return BackupSerializer.fromJson(payload)
+        return withContext(Dispatchers.Default) { BackupSerializer.fromJson(payload) }
     }
 
     /**
@@ -345,12 +357,13 @@ object CloudSync {
         deviceId: String,
         onRemoteSnapshot: (BackupSnapshot) -> Unit
     ): ListenerRegistration {
-        return matches().document(shareCode).addSnapshotListener { snap, error ->
+        return matches().document(shareCode).addSnapshotListener(readerThread) { snap, error ->
             if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
             if (snap.metadata.hasPendingWrites()) return@addSnapshotListener // our own optimistic write
             if (snap.getString(FIELD_UPDATED_BY) == deviceId) return@addSnapshotListener
             val payload = snap.getString(FIELD_PAYLOAD) ?: return@addSnapshotListener
-            onRemoteSnapshot(BackupSerializer.fromJson(payload))
+            val snapshot = BackupSerializer.fromJson(payload)
+            onMain { onRemoteSnapshot(snapshot) }
         }
     }
 

@@ -1,5 +1,11 @@
 package com.example.cricketscorer.viewmodel
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
+import com.example.cricketscorer.stats.MatchCards
+import com.example.cricketscorer.stats.MatchCard
+import com.example.cricketscorer.data.InningsEntity
+import com.example.cricketscorer.data.CloudDeviceIdStore
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
@@ -13,7 +19,6 @@ import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.BackupStatusStore
 import com.example.cricketscorer.data.CricketRepository
 import com.example.cricketscorer.data.MatchEntity
-import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.backup.ShareUtils
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.TeamRole
@@ -255,14 +260,16 @@ class HomeViewModel(
         val account = driveBackupManager.getLastSignedInAccount() ?: return
         autoBackupJob?.cancel()
         autoBackupJob = viewModelScope.launch {
+            // Several tables often change together; wait for that to settle, then read once.
+            delay(4_000)
             // Full app data: every table + rooms/profile/remembered names (see buildFullBackup).
             val snapshot = buildFullBackup()
             // Never let an automatic backup from an empty phone (fresh install, before Resync)
             // overwrite a real backup on Drive.
             if (isEffectivelyEmpty(snapshot)) return@launch
-            val fingerprint = fullFingerprint(snapshot)
+            val fingerprint = withContext(Dispatchers.Default) { fullFingerprint(snapshot) }
             if (fingerprint == BackupStatusStore.getLastBackedUpFingerprint(appContext)) return@launch
-            driveBackupManager.uploadBackup(account, BackupSerializer.toJson(snapshot))
+            driveBackupManager.uploadBackup(account, withContext(Dispatchers.Default) { BackupSerializer.toJson(snapshot) })
                 .onSuccess {
                     val now = System.currentTimeMillis()
                     BackupStatusStore.setLastBackedUpFingerprint(appContext, fingerprint)
@@ -350,15 +357,15 @@ class HomeViewModel(
         }
     }
 
-    /** req: "For each match we need to show who's the Player of the Match" — computed on
-     *  demand from that one match's ball events (see [PlayerStatsCalculator]), not persisted,
-     *  so Match History always reflects the latest scored state. Null for a match with no
-     *  balls recorded yet, or one that isn't completed. */
-    suspend fun playerOfTheMatch(match: MatchEntity): PlayerStatsCalculator.PlayerAward? {
-        if (!match.isCompleted) return null
-        val snapshot = repository.getSnapshotForMatch(match.matchId)
-        return PlayerStatsCalculator.computePlayerOfTheMatch(match, snapshot.innings, snapshot.ballEvents, repository.getPlayerMerges())
-    }
+    /** Both scores and the Player of the Match, for the match lists. */
+    suspend fun matchCard(match: MatchEntity): MatchCard = MatchCards.load(repository, match)
+
+    /** The innings of a match still being played, live, for the card on Home. */
+    fun inningsOf(matchId: Long): Flow<List<InningsEntity>> = repository.observeInningsForMatch(matchId)
+
+    /** This match was started on this phone, so scoring can go on here. */
+    fun isScoredHere(match: MatchEntity): Boolean =
+        match.originDeviceId == null || match.originDeviceId == CloudDeviceIdStore.getDeviceId(appContext)
 
     // ---------- Share Data (teammate onboarding) ----------
     // A teammate who installs the app fresh has no squads or matches. "Share Data" writes a
@@ -723,10 +730,12 @@ class HomeViewModel(
         }
     }
 
-    // Declared LAST on purpose: Kotlin runs init blocks/property initializers top to bottom,
-    // so this must come after every property it touches (see the class doc above).
-    init {
-        viewModelScope.launch {
+    private var syncJob: Job? = null
+
+    /** Every time Home comes on screen. Each part skips itself when it ran a moment ago. */
+    fun syncOnHome() {
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch {
             // Phones already logged in before logins were registered, or offline at login.
             runCatching { TeamSyncManager(repository, appContext).registerIfNeeded() }
             autoTeamSync()

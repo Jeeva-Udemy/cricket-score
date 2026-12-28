@@ -1,46 +1,31 @@
 package com.example.cricketscorer.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,17 +36,8 @@ import com.example.cricketscorer.stats.MatchCompletion
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.viewmodel.RoomUiState
 import com.example.cricketscorer.viewmodel.RoomsViewModel
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-/**
- * Room Detail screen — the room's own QR code + invite code (req: "I need QR code and invite
- * code for the room itself not for the individual match ... keep the QR code along with invite
- * code"), Start/Start Next Match, Exit Room, and the list of matches played inside this room
- * (req: "show the list of matches inside the each Rooms that we created").
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** One shared match: start the next match, its code, and the matches played in it. */
 @Composable
 fun RoomDetailScreen(
     viewModel: RoomsViewModel,
@@ -72,412 +48,111 @@ fun RoomDetailScreen(
 ) {
     val roomState by viewModel.roomState.collectAsState()
     val refreshing by viewModel.refreshing.collectAsState()
-    val isActive = viewModel.isActiveRoom(roomCode)
-    val inRoom = (roomState as? RoomUiState.InRoom)?.takeIf { it.roomCode == roomCode }
-    val matches by remember(roomCode) { viewModel.matchesForRoom(roomCode) }
-        .collectAsState(initial = emptyList())
-    var showExitDialog by remember { mutableStateOf(false) }
-    // req #1: "keep a delete button to select multiple matches ... at the same time to delete."
-    val selectedMatchIds by viewModel.selectedRoomMatchIds.collectAsState()
-    val isSelectionMode = selectedMatchIds.isNotEmpty()
-    var showDeleteMatchesDialog by remember { mutableStateOf(false) }
-    // "Complete Match" confirmation for the room's in-progress match (Undo is offered after).
-    var completeTarget by remember { mutableStateOf<MatchEntity?>(null) }
+    val selected by viewModel.selectedRoomMatchIds.collectAsState()
+    val matches by remember(roomCode) { viewModel.matchesForRoom(roomCode) }.collectAsState(initial = emptyList())
+    // Read again whenever the state changes: joining and leaving go through it.
+    val active = remember(roomState) { viewModel.isActiveRoom(roomCode) }
+    val phones = (roomState as? RoomUiState.InRoom)?.takeIf { it.roomCode == roomCode }?.devicesConnected
 
-    // req: "If we are playing multiple matches in a single room then we need to show who's the
-    // Player of the series" — only meaningful once 2+ matches in this room have finished.
-    var playerOfTheSeries by remember(roomCode) {
-        mutableStateOf<PlayerStatsCalculator.PlayerAward?>(null)
-    }
-    LaunchedEffect(matches) {
-        playerOfTheSeries = viewModel.playerOfTheSeries(matches)
-    }
+    var selectMode by rememberSaveable { mutableStateOf(false) }
+    val selecting = selectMode || selected.isNotEmpty()
+    fun stopSelecting() { selectMode = false; viewModel.clearRoomMatchSelection() }
+    BackHandler(enabled = selecting) { stopSelecting() }
+    var askExit by rememberSaveable { mutableStateOf(false) }
+    var askDelete by rememberSaveable { mutableStateOf(false) }
+    var completing by remember { mutableStateOf<MatchEntity?>(null) }
+    // The code takes little room once both phones are in; it can always be opened again.
+    var showCode by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            if (isSelectionMode) {
-                TopAppBar(
-                    title = { Text("${selectedMatchIds.size} Selected") },
-                    navigationIcon = {
-                        IconButton(onClick = { viewModel.clearRoomMatchSelection() }) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Clear Selection")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { viewModel.selectAllRoomMatches(matches.map { it.matchId }) }) {
-                            Icon(imageVector = Icons.Default.SelectAll, contentDescription = "Select All")
-                        }
-                        IconButton(onClick = { showDeleteMatchesDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Selected",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                )
-            } else {
-                TopAppBar(
-                    title = { Text("Shared Match $roomCode") },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        if (matches.isNotEmpty()) {
-                            TextButton(onClick = { viewModel.selectAllRoomMatches(matches.map { it.matchId }) }) {
-                                Text("Select")
+    // Only once two or more matches in here have finished.
+    var best by remember(roomCode) { mutableStateOf<PlayerStatsCalculator.PlayerAward?>(null) }
+    LaunchedEffect(matches) { best = viewModel.playerOfTheSeries(matches) }
+
+    Column(Modifier.fillMaxSize()) {
+        if (selecting) SelectionBar(selected.size, onClose = ::stopSelecting) {
+            IconButton(onClick = { viewModel.selectAllRoomMatches(matches.map { it.matchId }) }) { Icon(Icons.Default.SelectAll, contentDescription = "Select all") }
+            IconButton(onClick = { askDelete = true }, enabled = selected.isNotEmpty()) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
+            }
+        } else ScreenBar("Shared match $roomCode", onBack = onNavigateBack, subtitle = phones?.let { "$it of 2 phones connected" }, actions = {
+            MoreMenu(buildList {
+                if (matches.isNotEmpty()) add(MenuAction("Select matches to delete") { selectMode = true })
+                if (active) add(MenuAction("Exit shared match", danger = true) { askExit = true })
+            })
+        })
+        RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "actions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (active) WideButton(if (matches.isEmpty()) "Start match" else "Start next match", onClick = onStartMatch)
+                        else {
+                            Text("This phone isn't in this shared match now. Rejoin to play another match in it.")
+                            WideButton("Rejoin", onClick = { viewModel.joinRoomByCode(roomCode) }, enabled = roomState !is RoomUiState.Working)
+                            (roomState as? RoomUiState.Full)?.takeIf { it.roomCode == roomCode }?.let {
+                                ReplacePhoneCard(it) { code, slot -> viewModel.replaceDevice(code, slot) }
                             }
                         }
+                        (roomState as? RoomUiState.Error)?.let { ErrorText(it.message) }
                     }
-                )
-            }
-        }
-    ) { padding ->
-        RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.padding(padding)) {
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            item {
-                RoomShareCard(roomCode = roomCode, devicesConnected = inRoom?.devicesConnected)
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isActive) {
-                        Button(onClick = onStartMatch, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (matches.isNotEmpty()) "Start Next Match" else "Start Match")
-                        }
-                        (roomState as? RoomUiState.Error)?.let {
-                            Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(
-                            onClick = { showExitDialog = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Exit Shared Match")
-                        }
-                    } else {
-                        Text(
-                            "This phone isn't in this shared match now. Rejoin to start another match in it — " +
-                                "its past matches are still listed below.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = { viewModel.joinRoomByCode(roomCode) },
-                            enabled = roomState !is RoomUiState.Working,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Rejoin Shared Match")
-                        }
-                        (roomState as? RoomUiState.Full)?.takeIf { it.roomCode == roomCode }?.let {
-                            ReplacePhoneCard(it) { code, slot -> viewModel.replaceDevice(code, slot) }
-                        }
-                        (roomState as? RoomUiState.Error)?.let {
-                            Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (active) item(key = "code") {
+                    val open = showCode || phones == null || phones < 2
+                    WicktCard {
+                        if (open) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Join from the other phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            QrImage(roomCode, Modifier.size(190.dp))
+                            CodeActions(roomCode)
+                            QuietText("The same code works for every match in here.")
+                        } else TextButton(onClick = { showCode = true }, modifier = Modifier.fillMaxWidth()) { Text("Both phones are in. Show the code again") }
+                    }
+                }
+                best?.let { award ->
+                    item(key = "series") {
+                        WicktCard(selected = true) {
+                            Text("Player of the series", style = MaterialTheme.typography.labelLarge)
+                            Text("${award.playerName}, ${formatAward(award)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
-
-            playerOfTheSeries?.let { award ->
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "Player of the Series",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                "${award.playerName} — ${formatAward(award)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Divider()
-                Text(
-                    "Matches played",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            if (matches.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Text(
-                            "No matches started yet.",
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-            } else {
+                item(key = "title") { SectionTitle("Matches") }
+                if (matches.isEmpty()) item(key = "none") { QuietText("No matches started yet.") }
                 items(matches, key = { it.matchId }) { match ->
-                    val isSelected = selectedMatchIds.contains(match.matchId)
-                    RoomMatchCard(
-                        match = match,
-                        isSelected = isSelected,
-                        isSelectionMode = isSelectionMode,
-                        onFetchPlayerOfTheMatch = { viewModel.playerOfTheMatch(match) },
-                        onClick = {
-                            if (isSelectionMode) {
-                                viewModel.toggleRoomMatchSelection(match.matchId)
-                            } else {
-                                onOpenMatch(match.matchId)
-                            }
-                        },
+                    MatchSummaryCard(
+                        match, viewModel::matchCard, info = "${dateOf(match.createdAt)}, ${timeOf(match.createdAt)}", showKind = false,
+                        selecting = selecting, selected = match.matchId in selected,
+                        onClick = { if (selecting) viewModel.toggleRoomMatchSelection(match.matchId) else onOpenMatch(match.matchId) },
                         onLongClick = { viewModel.toggleRoomMatchSelection(match.matchId) },
-                        onCheckedChange = { viewModel.toggleRoomMatchSelection(match.matchId) },
-                        showComplete = isActive && !isSelectionMode && !match.isCompleted,
-                        showUndoComplete = isActive && !isSelectionMode && MatchCompletion.isEarlyCompleted(match),
-                        onComplete = { completeTarget = match },
-                        onUndoComplete = { viewModel.undoCompleteRoomMatch(match.matchId) }
+                        extra = when {
+                            !active || selecting -> null
+                            !match.isCompleted -> ({ CardButton("Complete match") { completing = match } })
+                            MatchCompletion.isEarlyCompleted(match) -> ({ CardButton("Undo complete match") { viewModel.undoCompleteRoomMatch(match.matchId) } })
+                            else -> null
+                        }
                     )
                 }
             }
         }
-        }
     }
 
-    if (showExitDialog) {
-        AlertDialog(
-            onDismissRequest = { showExitDialog = false },
-            title = { Text("Exit shared match?") },
-            text = { Text("You can rejoin later using the same code, as long as a slot is free.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.exitRoom()
-                        showExitDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Exit")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExitDialog = false }) { Text("Cancel") }
-            }
+    if (askExit) ConfirmDialog(
+        "Exit shared match?", "You can rejoin later with the same code, as long as a place is free.",
+        confirm = "Exit", danger = true, onDismiss = { askExit = false }, onConfirm = { viewModel.exitRoom(); askExit = false }
+    )
+    completing?.let { m ->
+        ConfirmDialog(
+            "Complete this match?",
+            "${m.teamAName} vs ${m.teamBName} ends now with the score as it stands. The result counts in the stats and on the web page. You can undo this.",
+            confirm = "Complete match", onDismiss = { completing = null }, onConfirm = { viewModel.completeRoomMatch(m.matchId); completing = null }
         )
     }
-
-    completeTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { completeTarget = null },
-            title = { Text("Complete this match?") },
-            text = {
-                Text(
-                    "${target.teamAName} vs ${target.teamBName} will be ended now with the score as it " +
-                        "stands, and its result will count in the Dashboard, Player of the Match / " +
-                        "Series and the web page. You can Undo this afterwards."
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.completeRoomMatch(target.matchId)
-                    completeTarget = null
-                }) { Text("Complete Match") }
-            },
-            dismissButton = {
-                TextButton(onClick = { completeTarget = null }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showDeleteMatchesDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteMatchesDialog = false },
-            title = { Text("Delete Match(es)") },
-            text = {
-                Text(
-                    "Are you sure you want to delete ${selectedMatchIds.size} selected match(es) " +
-                        "from this shared match? This action cannot be undone."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteSelectedRoomMatches()
-                        showDeleteMatchesDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteMatchesDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
+    if (askDelete) ConfirmDialog(
+        if (selected.size == 1) "Delete 1 match?" else "Delete ${selected.size} matches?", "This can't be undone.",
+        confirm = "Delete", danger = true, onDismiss = { askDelete = false },
+        onConfirm = { viewModel.deleteSelectedRoomMatches(); askDelete = false; selectMode = false }
+    )
 }
 
-/** The room's own QR code + invite code (req 1: keep both, for the ROOM rather than any one
- *  match) — scanning this or typing the code joins the room, not any particular match. */
 @Composable
-private fun RoomShareCard(roomCode: String, devicesConnected: Int?) {
-    val qrBitmap = remember(roomCode) { generateQrCodeBitmap(roomCode) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            qrBitmap?.let {
-                Image(
-                    bitmap = it,
-                    contentDescription = "Shared match QR code",
-                    modifier = Modifier.size(180.dp)
-                )
-            }
-            Text(
-                roomCode,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                if (devicesConnected != null) {
-                    "$devicesConnected/2 devices connected" +
-                        if (devicesConnected < 2) " — share this code or QR with the other phone." else "."
-                } else {
-                    "Share this code or QR with another phone to join."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            Text(
-                "Play as many matches as you like without sharing a new code.",
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RoomMatchCard(
-    match: MatchEntity,
-    isSelected: Boolean,
-    isSelectionMode: Boolean,
-    onFetchPlayerOfTheMatch: suspend () -> PlayerStatsCalculator.PlayerAward?,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onCheckedChange: (Boolean) -> Unit,
-    showComplete: Boolean = false,
-    showUndoComplete: Boolean = false,
-    onComplete: () -> Unit = {},
-    onUndoComplete: () -> Unit = {}
-) {
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
-
-    // req: "For each match we need to show who's the Player of the Match" — computed on demand
-    // (see RoomsViewModel.playerOfTheMatch), never persisted, so an Undo can never make it stale.
-    var playerOfTheMatch by remember(match.matchId) {
-        mutableStateOf<PlayerStatsCalculator.PlayerAward?>(null)
-    }
-    LaunchedEffect(match.matchId, match.isCompleted) {
-        playerOfTheMatch = if (match.isCompleted) onFetchPlayerOfTheMatch() else null
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 6.dp else 2.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isSelectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = onCheckedChange,
-                    modifier = Modifier.padding(end = 12.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "${match.teamAName} vs ${match.teamBName}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "${match.totalOvers} Overs",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-                Text(
-                    "Played on: ${dateFormat.format(Date(match.createdAt))}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val statusText = match.resultSummary ?: if (match.isCompleted) "Match Completed" else "In Progress"
-                Text(
-                    statusText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (match.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                )
-                playerOfTheMatch?.let { award ->
-                    Text(
-                        "Player of the Match: ${award.playerName} (${formatAward(award)})",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                if (showComplete) {
-                    OutlinedButton(onClick = onComplete, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        Text("Complete Match")
-                    }
-                }
-                if (showUndoComplete) {
-                    OutlinedButton(onClick = onUndoComplete, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        Text("Undo Complete Match")
-                    }
-                }
-            }
-        }
-    }
+private fun CardButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text(text) }
 }

@@ -23,22 +23,23 @@ import java.util.Locale
  */
 class DashboardImageRenderer(private val d: MatchDashboard) {
 
+    // Nordic Ice / Mint, as in ui/theme/WicktTheme.kt (light). The image is always light.
     private companion object {
         const val W = 1080
         const val PAD = 40f
         const val CARD_PAD = 28f
 
-        val BG = Color.parseColor("#EEF3EF")
-        val HEADER = Color.parseColor("#1B5E20")
-        val HEADER_2 = Color.parseColor("#2E7D32")
+        val BG = Color.parseColor("#EDF4F3")
+        val HEADER = Color.parseColor("#1A3636")
+        val HEADER_2 = Color.parseColor("#40534C")
         val CARD = Color.WHITE
-        val TEXT = Color.parseColor("#1C1B1F")
-        val MUTED = Color.parseColor("#5F6368")
-        val DIVIDER = Color.parseColor("#E3E7E4")
-        val ACCENT = Color.parseColor("#FFB300")
-        val ACCENT_BG = Color.parseColor("#FFF4D6")
-        val OUT = Color.parseColor("#C62828")
-        val LIGHT_ON_HEADER = Color.parseColor("#C8E6C9")
+        val TEXT = Color.parseColor("#152625")
+        val MUTED = Color.parseColor("#475A56")
+        val DIVIDER = Color.parseColor("#D9E4E2")
+        val ACCENT = Color.parseColor("#76ABAE")
+        val ACCENT_BG = Color.parseColor("#D6E8E7")
+        val OUT = Color.parseColor("#B3312B")
+        val LIGHT_ON_HEADER = Color.parseColor("#B9D3D2")
     }
 
     private fun paint(size: Float, color: Int, bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT) =
