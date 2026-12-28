@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -19,7 +20,8 @@ import kotlinx.coroutines.tasks.await
  *
  * One document per match however many phones have it: a copy is only written when it is
  * further on than the stored one, or comes from the phone that wrote it before.
- * Only the Admin's screens read these collections.
+ * The "All phones" list is for Admins; Player Stats, Rankings, Dashboard and Player Profiles use
+ * the same matches for everyone's numbers (see [AllMatches]).
  */
 object MatchArchive {
 
@@ -118,8 +120,29 @@ object MatchArchive {
             onUpdate(snap.documents.mapNotNull { it.toEntry() }.sortedByDescending { it.createdAt })
         }
 
-    suspend fun fetch(key: String): BackupSnapshot? =
-        data().document(key).get().await().getString("payload")?.let { BackupSerializer.fromJson(it) }
+    suspend fun fetch(key: String): BackupSnapshot? = payload(key)?.let { BackupSerializer.fromJson(it) }
+
+    /** The full match as JSON, exactly as stored. */
+    suspend fun payload(key: String): String? = data().document(key).get().await().getString("payload")
+
+    data class Version(
+        val key: String,
+        val updatedAt: Long,
+        val lastBallAt: Long,
+        val completed: Boolean,
+        val deleted: Boolean
+    )
+
+    /** What the archive holds right now. Asks the server, so it fails (not "empty") when offline. */
+    suspend fun versions(): List<Version> = index().get(Source.SERVER).await().documents.map {
+        Version(
+            key = it.id,
+            updatedAt = it.getLong("updatedAtMillis") ?: 0L,
+            lastBallAt = it.getLong("lastBallAt") ?: 0L,
+            completed = it.getBoolean("isCompleted") ?: false,
+            deleted = it.getBoolean("deleted") ?: false
+        )
+    }
 
     /** Leaves a "deleted" marker so a phone that still has the match can't bring it back. */
     suspend fun delete(key: String) {

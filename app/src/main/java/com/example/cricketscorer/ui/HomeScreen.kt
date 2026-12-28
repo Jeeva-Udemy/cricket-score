@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBox
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.LiveTv
@@ -37,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -90,7 +93,9 @@ fun HomeScreen(
     externalImportUri: android.net.Uri? = null,
     onExternalImportConsumed: () -> Unit = {},
     onOpenShareData: () -> Unit = {},
-    onOpenDashboard: () -> Unit = {}
+    onOpenDashboard: () -> Unit = {},
+    /** Profile icon: login details and Log out. */
+    onOpenAccount: () -> Unit = {}
 ) {
     val backupState by viewModel.backupState.collectAsState()
     val lastBackupAt by viewModel.lastBackupAt.collectAsState()
@@ -99,6 +104,7 @@ fun HomeScreen(
     var showBackupDialog by remember { mutableStateOf(false) }
     val shareState by viewModel.shareState.collectAsState()
     val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val refreshing by viewModel.refreshing.collectAsState()
     val teamSyncMessage by viewModel.teamSyncMessage.collectAsState()
     val context = LocalContext.current
 
@@ -134,9 +140,20 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            },
+            actions = {
+                IconButton(onClick = onOpenAccount) {
+                    Icon(
+                        Icons.Default.AccountCircle,
+                        contentDescription = "My account",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
         )
 
+        RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -224,6 +241,7 @@ fun HomeScreen(
             // req: the "In Progress Matches" list used to be duplicated here and on the
             // Match History screen. It's now shown only on Match History (which already
             // marks each match's status), so it isn't removed here and repeated there.
+        }
         }
     }
 

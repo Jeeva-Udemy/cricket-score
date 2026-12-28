@@ -77,6 +77,8 @@ fun PlayerMergeScaffold(
     val players by viewModel.players.collectAsState()
     val message by viewModel.message.collectAsState()
     val canMerge by viewModel.canMerge.collectAsState()
+    val refreshing by viewModel.refreshing.collectAsState()
+    val cloudNote by viewModel.cloudNote.collectAsState()
     var showMergeDialog by remember { mutableStateOf(false) }
     var showMergedList by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,7 +150,17 @@ fun PlayerMergeScaffold(
                     onPickSuggestion = { a, b -> viewModel.selectOnly(listOf(a.playerKey, b.playerKey)) }
                 )
             }
-            content(PaddingValues(0.dp))
+            cloudNote?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
+                content(PaddingValues(0.dp))
+            }
         }
     }
 

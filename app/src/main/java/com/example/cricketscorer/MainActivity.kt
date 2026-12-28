@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.sync.ScoringTakeover
+import com.example.cricketscorer.ui.AccountScreen
 import com.example.cricketscorer.ui.AllPhonesMatches
 import com.example.cricketscorer.ui.ArchivedMatchScreen
 import com.example.cricketscorer.ui.HomeScreen
@@ -148,7 +149,18 @@ fun CricketNavHost(
                 externalImportUri = pendingImportUri,
                 onExternalImportConsumed = onImportConsumed,
                 onOpenShareData = { navController.navigate("share") },
-                onOpenDashboard = { navController.navigate("overallDashboard") }
+                onOpenDashboard = { navController.navigate("overallDashboard") },
+                onOpenAccount = { navController.navigate("account") }
+            )
+        }
+
+        composable("account") {
+            val teamViewModel: TeamViewModel = viewModel(factory = factory)
+            AccountScreen(
+                viewModel = teamViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenPlayerProfiles = { navController.navigate("players") },
+                onLogout = { loggedIn = false }
             )
         }
 

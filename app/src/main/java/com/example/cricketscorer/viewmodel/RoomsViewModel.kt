@@ -16,6 +16,7 @@ import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.sync.CloudSync
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -131,7 +132,10 @@ class RoomsViewModel(
      *  doesn't have to re-enter the code every time they come back to the Rooms screen. */
     private fun restoreActiveRoomIfAny() {
         val active = RoomStore.getActiveRoom(appContext) ?: return
-        _roomState.value = RoomUiState.InRoom(active.roomCode, active.slot, devicesConnected = 1)
+        val current = _roomState.value as? RoomUiState.InRoom
+        if (current?.roomCode != active.roomCode) {
+            _roomState.value = RoomUiState.InRoom(active.roomCode, active.slot, devicesConnected = 1)
+        }
         // Belt-and-suspenders: attachRoomListener() calls straight into Firestore
         // synchronously (addSnapshotListener). This runs from init{} on every navigation into
         // Rooms/Room Detail, so a runtime hiccup there (e.g. Play Services not ready yet) must
@@ -153,6 +157,21 @@ class RoomsViewModel(
                         applyRoomInfo(active.roomCode, active.slot, info)
                     }
                 }
+        }
+    }
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Pull down to refresh: who is in the shared match, and its current score. */
+    fun refresh() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        refreshRoomHistory()
+        restoreActiveRoomIfAny()
+        viewModelScope.launch {
+            delay(800) // the listener above delivers on its own
+            _refreshing.value = false
         }
     }
 

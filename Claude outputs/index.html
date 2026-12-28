@@ -124,6 +124,9 @@ th{color:var(--mut);font-weight:700;font-size:13px}
 .rk{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;font-weight:700;font-size:13px}
 .rk.r1{background:var(--amber);color:#1b1b1b}
 
+#mBody td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:110px}
+#mBody th,#mBody td{padding:8px 6px}
+
 /* controls */
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 input[type=search],input[type=date]{font:inherit;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -132,6 +135,29 @@ input[type=search],input[type=date]{font:inherit;min-height:44px;padding:9px 12p
 .seg button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .res{color:var(--gt);font-weight:700}
 .err{background:var(--errbg);color:var(--errfg);border-radius:12px;padding:12px;margin-bottom:12px}
+
+/* match page */
+.top h1{min-width:0;overflow-wrap:anywhere}
+.top .end{display:flex;align-items:center;gap:12px}
+.app{display:inline-flex;align-items:center;gap:8px}
+.app svg,.back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+a.btn.go{background:var(--acc);color:#fff;border-color:var(--acc)}
+.back{display:inline-flex;align-items:center;gap:6px;margin-bottom:12px}
+.mh{background:linear-gradient(135deg,#3a2dc0,#1c1370);color:var(--bi);border-radius:var(--r);padding:16px;box-shadow:0 10px 26px rgba(36,26,140,.3);margin-bottom:14px}
+.mh .row{padding:3px 0}.mh .tm{font:700 24px/1.15 var(--disp)}.mh .num{font-size:34px;line-height:1.1;white-space:nowrap}
+.mh .ov,.mh small{color:var(--bm);font-size:14px}.mh .rs{font-weight:700;margin-top:8px}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;margin-bottom:8px;scrollbar-width:thin}
+.tabs button{flex:1 0 auto;white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+#mBody{display:grid;gap:14px;touch-action:pan-y}
+#mBody>*{min-width:0}
+.over .row b{white-space:nowrap}
+.over .bl{display:grid;grid-template-columns:44px 40px 1fr;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.over .bl:last-child{border-bottom:0}
+.over .ball{border-color:var(--line)}.over .ball.w{border-color:var(--live)}.over .ball.b4{border-color:var(--g)}.over .ball.b6{border-color:var(--six)}.over .ball.x{border-color:var(--amber)}
+.over .bl span:last-child{min-width:0;overflow-wrap:anywhere}
+.steps{margin:0;padding-left:20px;display:grid;gap:6px}
 
 /* dialog */
 dialog{border:0;border-radius:var(--r);padding:0;width:min(780px,96vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
@@ -168,7 +194,7 @@ main{padding:28px 32px}}
 <button role="tab" data-t="rank" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Players</span></button>
 </nav>
 <main>
-<header class="top"><h1 id="ttl">Live Matches</h1><small id="sync"></small></header>
+<header class="top"><h1 id="ttl">Live Matches</h1><span class="end"><small id="sync"></small><button class="btn app" id="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span id="appL">Get the app</span></button></span></header>
 <div id="err"></div>
 <section id="live" class="on"><div class="grid" id="liveList"><div class="sk" style="height:210px"></div></div></section>
 <section id="hist">
@@ -181,12 +207,13 @@ main{padding:28px 32px}}
 <div id="rankNote" class="mut" style="display:none;color:var(--mut);font-size:13px;margin:0 2px 10px"></div>
 <div class="grid" id="rankRec" style="margin-bottom:14px"></div>
 <div class="card scroll" id="rankCard"><div class="sk" id="rankSk" style="height:220px"></div><table id="rankT"></table></div></section>
+<section id="match"><button class="btn back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button><div id="mHead"></div><div class="tabs" id="mInn" role="tablist" aria-label="Innings"></div><div class="tabs" id="mTab" role="tablist" aria-label="Details"></div><div id="mBody"></div></section>
 </main>
 <dialog id="dlg"><div class="dh"><h2 id="dT">Match</h2><button class="x" id="dX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="db" id="dB"></div></dialog>
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getFirestore,collection,doc,onSnapshot,getDocs,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,getDocs,getDoc,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ====== 1. PASTE YOUR WEB API KEY HERE (Firebase console > Project settings > Your apps > Web app) ====== */
 const CONFIG={apiKey:"AIzaSyDYemXTio9FnykZWHl27tKVTi7qAMf3wBk",authDomain:"cricketscorer-beefb.firebaseapp.com",projectId:"cricketscorer-beefb",appId:"1:44551669335:android:9994862be93d71c2ac4512"};
@@ -213,19 +240,39 @@ function resolver(list){
 }
 const fail=e=>{
   $$(".sk").forEach(x=>x.remove());
-  if($("#dlg").open&&!$("#dB").children.length)$("#dB").innerHTML='<div class="empty">Could not load this scorecard.</div>';
   $("#err").innerHTML='<div class="err">Could not load data: '+esc(e.message||e)+'</div>'};
 const skel=()=>'<div class="sk" style="height:70px"></div><div class="sk" style="height:220px"></div><div class="sk" style="height:160px"></div>';
 const LIVE_MS=12*3600*1000;
-let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null;
+let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null,loaded=false;
 
 /* ---------- tabs ---------- */
 const titles={live:"Live Matches",hist:"Match History",dash:"Dashboard",rank:"Players"};
-$$("nav [data-t]").forEach(b=>b.onclick=()=>{
-  $$("nav [data-t]").forEach(x=>x.setAttribute("aria-selected",x===b));
-  $$("section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.t));
-  $("#ttl").textContent=titles[b.dataset.t];
-});
+/* Each screen has its own address (#hist, #match/<key>, #live/<code>), so the browser's / phone's
+   own Back button, Refresh and shared links all work. */
+let tab="live",cameFrom=null;const scrollAt={};
+$$("nav [data-t]").forEach(b=>b.onclick=()=>{if(location.hash==="#"+b.dataset.t)route();else location.hash=b.dataset.t});
+function route(){
+  const [name,arg]=location.hash.slice(1).split("/");
+  if(unsubDetail){unsubDetail();unsubDetail=null}
+  const isMatch=(name==="match"||name==="live")&&arg;
+  if(isMatch){
+    if(!cameFrom)tab=name==="live"?"live":"hist"; /* opened from a shared link */
+    show("match");
+    view={kind:name,arg:decodeURIComponent(arg),x:null,inn:null,tab:"card"};
+    scrollTo(0,0);openMatch();
+  }else{
+    view=null;tab=titles[name]?name:"live";show(tab);
+    $("#ttl").textContent=titles[tab];scrollTo(0,scrollAt[tab]||0);
+  }
+}
+function show(id){
+  $$("section").forEach(s=>s.classList.toggle("on",s.id===id));
+  $$("nav [data-t]").forEach(x=>x.setAttribute("aria-selected",x.dataset.t===tab));
+}
+function go(hash){scrollAt[tab]=scrollY;cameFrom=tab;location.hash=hash}
+/* Opened from inside the page: real "back". Opened from a shared link: go to the list. */
+$("#back").onclick=()=>{if(cameFrom){cameFrom=null;history.back()}else location.hash=view&&view.kind==="live"?"live":"hist"};
+addEventListener("hashchange",route);
 
 /* ---------- parsing ---------- */
 function fromPayload(p){
@@ -238,11 +285,22 @@ function fromPayload(p){
 }
 
 /* ---------- scorecard ---------- */
-const WL={BOWLED:"bowled",CAUGHT:"caught",LBW:"lbw",RUN_OUT:"run out",STUMPED:"stumped",HIT_WICKET:"hit wicket"};
+/* same wording as the app's ScorecardCalculator.dismissalText */
+function howOut(x){
+  const b=clean(x.bowlerName),f=clean(x.fielderName),f2=clean(x.fielder2Name);
+  switch(x.wicketType){
+    case "BOWLED":return "b "+b;
+    case "CAUGHT":return !f?"ct b "+b:kp(f)===kp(b)?"c & b "+b:"c "+f+" b "+b;
+    case "LBW":return "lbw b "+b;
+    case "RUN_OUT":{const l=[f,f2].filter(Boolean);return l.length?"run out ("+l.join("/")+")":"run out"}
+    case "STUMPED":return f?"st "+f+" b "+b:"st b "+b;
+    case "HIT_WICKET":return "hit wicket b "+b;
+    default:return "out"}
+}
 function card(inn,balls){
   const bat=new Map(),bowl=new Map();
   const B=n=>{if(!bat.has(n))bat.set(n,{n,r:0,b:0,f:0,s:0,out:""});return bat.get(n)};
-  const W=n=>{if(!bowl.has(n))bowl.set(n,{n,b:0,r:0,w:0});return bowl.get(n)};
+  const W=n=>{if(!bowl.has(n))bowl.set(n,{n,b:0,r:0,w:0,ov:new Map()});return bowl.get(n)};
   for(const x of balls.filter(x=>x.inningsId===inn.inningsId)){
     const e=x.extraType; if(e==="PENALTY")continue;
     const hit=e==="NONE"||e==="NO_BALL", st=B(x.strikerName||"Batsman "+x.strikerBatsmanNumber), bw=W(x.bowlerName||"Bowler");
@@ -250,29 +308,97 @@ function card(inn,balls){
     if(hit){st.r+=x.runsScored;if(!x.isOverthrow){if(x.runsScored===4)st.f++;if(x.runsScored===6)st.s++}}
     if(e==="NONE"||e==="NO_BALL"||e==="WIDE")bw.r+=x.runsScored+x.extraRuns;
     if(e!=="WIDE"&&e!=="NO_BALL")bw.b++;
+    const o6=bw.ov.get(x.overNumber)||{b:0,r:0};bw.ov.set(x.overNumber,o6);
+    o6.r+=(x.runsScored||0)+(x.extraRuns||0);if(e!=="WIDE"&&e!=="NO_BALL")o6.b++;
     if(x.isWicket){
       const o=B(x.dismissedPlayerName||x.strikerName),t=x.wicketType;
-      o.out=(WL[t]||"out")+(t!=="RUN_OUT"?" b "+(x.bowlerName||""):"");
+      o.out=howOut(x);
       if(t!=="RUN_OUT")bw.w++;
     }
   }
   if(inn.totalRuns>0||bat.size){[inn.strikerName,inn.nonStrikerName].forEach(n=>{if(n&&!inn.isCompleted||n&&bat.size)B(n)})}
   const ex=inn.wideRuns+inn.noBallRuns+inn.byeRuns+inn.legByeRuns+inn.penaltyRuns;
   const bt=[...bat.values()].map(p=>`<tr><td>${esc(p.n)}<br><small class="${p.out?"out":"no"}">${esc(p.out||"not out")}</small></td><td><b>${p.r}</b></td><td>${p.b}</td><td>${p.f}</td><td>${p.s}</td><td>${p.b?(p.r*100/p.b).toFixed(0):"-"}</td></tr>`).join("");
-  const bo=[...bowl.values()].map(p=>`<tr><td>${esc(p.n)}</td><td>${overs(p.b)}</td><td>${p.r}</td><td><b>${p.w}</b></td><td>${p.b?(p.r*6/p.b).toFixed(1):"-"}</td></tr>`).join("");
-  return `<div class="card"><div class="row"><h3>${esc(inn.battingTeam)}${inn.isSuperOver?" (Super Over)":""}</h3><h3>${inn.totalRuns}/${inn.wickets} <small style="font-weight:500;color:var(--mut)">(${inn.completedOvers}.${inn.ballsThisOver} ov)</small></h3></div>
+  const bo=[...bowl.values()].map(p=>`<tr><td>${esc(p.n)}</td><td>${overs(p.b)}</td><td>${[...p.ov.values()].filter(o=>o.b>=6&&!o.r).length}</td><td>${p.r}</td><td><b>${p.w}</b></td><td>${p.b?(p.r*6/p.b).toFixed(1):"-"}</td></tr>`).join("");
+  return `<div class="card"><h3>Batting — ${esc(inn.battingTeam)}</h3>
   <div class="scroll"><table><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr>${bt}</table></div>
-  <p style="color:var(--mut);margin:8px 0">Extras ${ex} (wd ${inn.wideRuns}, nb ${inn.noBallRuns}, b ${inn.byeRuns}, lb ${inn.legByeRuns}${inn.penaltyRuns?", pen "+inn.penaltyRuns:""})</p>
-  <div class="scroll"><table><tr><th>Bowler</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr>${bo}</table></div></div>`;
+  <p style="color:var(--mut);margin:8px 0">Extras ${ex} (wd ${inn.wideRuns}, nb ${inn.noBallRuns}, b ${inn.byeRuns}, lb ${inn.legByeRuns}${inn.penaltyRuns?", pen "+inn.penaltyRuns:""})<br><b style="color:var(--ink)">Total ${inn.totalRuns}/${inn.wickets} (${inn.completedOvers}.${inn.ballsThisOver} ov)</b></p></div>
+  <div class="card"><h3>Bowling — ${esc(inn.bowlingTeam)}</h3>
+  <div class="scroll"><table><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr>${bo}</table></div></div>`;
 }
-function matchHTML(x){
-  const {m,inns,balls}=x;
-  return `<div class="res">${esc(m.resultSummary||(m.isCompleted?"Completed":"In progress"))}</div>
-  <small style="color:var(--mut)">${new Date(m.createdAt).toLocaleString()} · ${m.totalOvers} overs · Toss: ${esc(m.tossWinnerTeam)} chose to ${esc(String(m.tossDecision).toLowerCase())}</small>`+inns.map(i=>card(i,balls)).join("");
+/* Overs of one innings, newest first, every ball in bowling order (like the app). */
+function oversHTML(inn,balls){
+  const by=new Map();
+  balls.filter(b=>b.inningsId===inn.inningsId).forEach(b=>{if(!by.has(b.overNumber))by.set(b.overNumber,[]);by.get(b.overNumber).push(b)});
+  if(!by.size)return '<div class="card empty">No balls bowled yet in this innings.</div>';
+  let r=0,w=0;
+  return [...by].sort((a,b)=>a[0]-b[0]).map(([o,bs])=>{
+    const rr=bs.reduce((a,b)=>a+(b.runsScored||0)+(b.extraRuns||0),0),ww=bs.filter(b=>b.isWicket).length;r+=rr;w+=ww;
+    return `<div class="card over"><div class="row"><h3>Over ${o+1}</h3><b>${r}/${w}</b></div>
+    <div style="color:var(--mut);margin-bottom:6px">${esc([...new Set(bs.map(b=>clean(b.bowlerName)).filter(Boolean))].join(", "))} · ${rr} run${rr===1?"":"s"}${ww?", "+ww+" wkt"+(ww>1?"s":""):""}</div>
+    ${bs.map(b=>`<div class="bl"><small style="color:var(--mut)">${o}.${b.ballNumberInOver}</small>${ballChip(chipOf(b))}<span>${esc(clean(b.strikerName)||"Batsman "+b.strikerBatsmanNumber)}<br><small style="color:${b.isWicket?"var(--live)":"var(--mut)"}">${esc(ballText(b))}</small></span></div>`).join("")}</div>`;
+  }).reverse().join("");
 }
+const chipOf=b=>b.isWicket?"W":({WIDE:"Wd",NO_BALL:"Nb",BYE:b.runsScored+"b",LEG_BYE:b.runsScored+"lb",PENALTY:"P"})[b.extraType]||String(b.runsScored);
+function ballText(b){
+  const n=b.runsScored||0,t=n+(b.extraRuns||0),run=k=>k+(k===1?" run":" runs");
+  if(b.isWicket)return "Wicket: "+clean(b.dismissedPlayerName||b.strikerName)+" — "+howOut(b)+(b.wicketType==="RUN_OUT"&&n?" +"+n:"");
+  switch(b.extraType){
+    case "WIDE":return "Wide (+"+t+")";case "NO_BALL":return "No ball (+"+t+")";
+    case "BYE":return "Bye, "+run(n);case "LEG_BYE":return "Leg bye, "+run(n);case "PENALTY":return "Penalty (+"+(b.extraRuns||0)+")"}
+  return b.isOverthrow?run(n)+" incl. overthrow":n===4?"FOUR":n===6?"SIX":n?run(n):"No run";
+}
+
+/* ---------- match page ---------- */
+let view=null;
+const matchId=x=>encodeURIComponent(x.m.createdAt+"|"+key(x.m.teamAName,x.m.teamBName));
+const findMatch=k=>matches.find(x=>x.m.createdAt+"|"+key(x.m.teamAName,x.m.teamBName)===k);
+function openMatch(){
+  $("#ttl").textContent="Match";$("#mHead").innerHTML="";$("#mInn").innerHTML="";$("#mTab").innerHTML="";$("#mBody").innerHTML=skel();
+  if(view.kind==="live"){
+    const v=view;
+    unsubDetail=onSnapshot(doc(db,"liveMatches",v.arg),s=>{
+      if(view!==v)return;
+      const x=s.exists()&&s.data().payload?fromPayload(JSON.parse(s.data().payload))[0]:null;
+      if(!x){$("#mBody").innerHTML='<div class="empty">This match is no longer live. Look for it in History.</div>';return}
+      view.x=x;renderMatch();
+    },fail);
+  }else refreshMatch();
+}
+/* A history match: drawn as soon as the matches have loaded, redrawn when they change. */
+function refreshMatch(){
+  if(!view||view.kind!=="match")return;
+  const x=findMatch(view.arg);
+  if(x){if(x!==view.x){view.x=x;renderMatch()}}
+  else if(loaded){view.x=null;$("#mHead").innerHTML="";$("#mInn").innerHTML="";$("#mTab").innerHTML="";$("#mBody").innerHTML='<div class="empty">This match was not found. It may have been deleted.</div>'}
+}
+const innName=i=>i.isSuperOver?"Super Over: "+i.battingTeam:(i.inningsNumber===1?"1st":"2nd")+" innings: "+i.battingTeam;
+function renderMatch(){
+  const {m,inns,balls}=view.x;
+  $("#ttl").textContent=m.teamAName+" v "+m.teamBName;
+  $("#mHead").innerHTML=`<div class="mh">${inns.map(i=>`<div class="row"><span class="tm">${esc(i.battingTeam)}${i.isSuperOver?" (SO)":""}</span><span><span class="num">${i.totalRuns}/${i.wickets}</span> <span class="ov">${i.completedOvers}.${i.ballsThisOver} ov</span></span></div>`).join("")}
+  <div class="rs">${esc(m.resultSummary||(m.isCompleted?"Match completed":"In progress"))}</div>
+  <small>${esc(new Date(m.createdAt).toLocaleString())} · ${m.totalOvers} overs · ${esc(m.tossWinnerTeam)} won the toss and chose to ${String(m.tossDecision)==="BAT"?"bat":"bowl"}</small></div>`;
+  if(!inns.length){$("#mBody").innerHTML='<div class="empty">Waiting for the first innings to start.</div>';return}
+  /* no innings chosen yet: the one being played, else the first */
+  const inn=inns.find(i=>i.inningsNumber===view.inn)||(m.isCompleted?inns[0]:inns.filter(i=>!i.isCompleted).pop()||inns[inns.length-1]);
+  const tabs=(el,list,on,pick)=>{
+    $(el).innerHTML=list.map(([k,l])=>`<button class="btn" role="tab" aria-selected="${k===on}" data-k="${k}">${esc(l)}</button>`).join("");
+    $$(el+" button").forEach(b=>b.onclick=()=>pick(b.dataset.k))};
+  tabs("#mInn",inns.map(i=>[i.inningsNumber,innName(i)]),inn.inningsNumber,k=>{view.inn=+k;renderMatch()});
+  tabs("#mTab",[["card","Scorecard"],["overs","Overs"]],view.tab,k=>{view.tab=k;renderMatch()});
+  $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):oversHTML(inn,balls);
+}
+/* swipe left / right between Scorecard and Overs (not when a wide table is being scrolled) */
+let sx=0,sy=0,sw=false;
+$("#mBody").addEventListener("touchstart",e=>{const t=e.touches[0],sc=e.target.closest(".scroll");sx=t.clientX;sy=t.clientY;sw=!(sc&&sc.scrollWidth>sc.clientWidth+2)},{passive:true});
+$("#mBody").addEventListener("touchend",e=>{
+  const t=e.changedTouches[0],dx=t.clientX-sx;
+  if(!sw||!view||!view.x||Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(t.clientY-sy))return;
+  const to=dx<0?"overs":"card";if(to!==view.tab){view.tab=to;renderMatch()}
+},{passive:true});
 function openDialog(title,html){$("#dT").textContent=title;$("#dB").innerHTML=html;if(!$("#dlg").open)$("#dlg").showModal()}
 $("#dX").onclick=()=>$("#dlg").close();
-$("#dlg").addEventListener("close",()=>{if(unsubDetail){unsubDetail();unsubDetail=null}});
 
 /* ---------- live ---------- */
 function ballChip(b){
@@ -303,20 +429,12 @@ function renderLive(){
     ${pace(d)}
     <div class="who">${d.striker?`<b>${esc(d.striker)}*</b> &amp; ${esc(d.nonStriker)} · `:""}${d.bowler?`bowling <b>${esc(d.bowler)}</b>`:""}</div>
     <div class="balls">${(d.recentBalls||[]).map(ballChip).join("")}</div></button>`}).join(""):EMPTY;
-  $$("#liveList .board").forEach(b=>b.onclick=()=>openLive(b.dataset.c));
+  $$("#liveList .board").forEach(b=>b.onclick=()=>go("live/"+encodeURIComponent(b.dataset.c)));
   list.forEach(d=>{
     const k=(d.innings||[]).map(i=>i.runs+"/"+i.wickets).join();
     if(lastScore.has(d.id)&&lastScore.get(d.id)!==k){const el=$(`#liveList .board[data-c="${CSS.escape(d.id)}"]`);if(el)el.classList.add("flash")}
     lastScore.set(d.id,k);
   });
-}
-function openLive(code){
-  openDialog("Live scorecard",skel());
-  unsubDetail=onSnapshot(doc(db,"liveMatches",code),s=>{
-    if(!s.exists()||!s.data().payload){$("#dB").innerHTML='<div class="empty">Scorecard not available.</div>';return}
-    const x=fromPayload(JSON.parse(s.data().payload))[0];
-    if(x){$("#dT").textContent=x.m.teamAName+" v "+x.m.teamBName;$("#dB").innerHTML=matchHTML(x)}
-  },fail);
 }
 onSnapshot(collection(db,"live_scores"),snap=>{
   liveDocs=snap.docs.map(d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}});
@@ -341,7 +459,7 @@ function renderHist(){
     .forEach(x=>{const k=dayKey(x.m.createdAt);if(!days.has(k))days.set(k,[]);days.get(k).push(x)});
   $("#histList").innerHTML=days.size?[...days].map(([k,list])=>`<div class="day${f||wasOpen.has(k)?" open":""}" data-k="${k}"><button aria-expanded="${!!(f||wasOpen.has(k))}"><span>${new Date(k+"T00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span><span style="color:var(--mut)">${list.length} match${list.length>1?"es":""}</span></button><div class="ms">${list.map(x=>`<div class="mw"><button class="m ${({A:"wa",T:"t"})[winner(x)]||""}" data-i="${matches.indexOf(x)}"><b>${esc(x.m.teamAName)} v ${esc(x.m.teamBName)}</b><br><small>${scoreLine(x)}</small><br><small class="res">${esc(x.m.resultSummary||(x.m.isCompleted?"Completed":"In progress"))}</small></button>${isAdmin?`<button class="del" data-d="${matches.indexOf(x)}" aria-label="Delete match">Delete</button>`:""}</div>`).join("")}</div></div>`).join(""):'<div class="empty">No matches found.</div>';
   $$("#histList .day>button").forEach(b=>b.onclick=()=>{const d=b.parentElement;d.classList.toggle("open");b.setAttribute("aria-expanded",d.classList.contains("open"))});
-  $$("#histList .m").forEach(b=>b.onclick=()=>{const x=matches[+b.dataset.i];openDialog(x.m.teamAName+" v "+x.m.teamBName,matchHTML(x))});
+  $$("#histList .m").forEach(b=>b.onclick=()=>go("match/"+matchId(matches[+b.dataset.i])));
   $$("#histList .del").forEach(b=>b.onclick=()=>deleteMatch(matches[+b.dataset.d]));
 }
 
@@ -368,6 +486,12 @@ async function deleteMatch(x){
   if(!confirm("Delete "+name+" from the web dashboard?\n\nThis removes it from History, Dashboard and Players for everyone. It cannot be undone."))return;
   const refs=x.refs||[];
   try{
+    /* the archive keeps a "deleted" marker, so no phone can upload the match again and the
+       app's Player Stats / Rankings / Dashboard leave it out too */
+    const k=appKey(x.m);
+    await setDoc(doc(db,"match_index",k),{deleted:true,updatedAt:new Date()});
+    await deleteDoc(doc(db,"match_archive",k));
+    src.gone.add(k);src.arch.delete(k);
     await Promise.all(refs.map(r=>deleteDoc(doc(db,r.col,r.id))));
     matches=matches.filter(y=>y!==x);renderHist();renderStats();
   }catch(e){fail(e)}
@@ -560,9 +684,11 @@ $$(".seg button").forEach(b=>b.onclick=()=>{sortBy=b.dataset.s;$$(".seg button")
      team_matches  - published copies of every match (survives rooms being reused)
      liveMatches   - the room's current match, written on every ball (fresher than team_matches)
      team_squads   - player merges
+     match_archive - every match from every phone (also phones that never share with the team);
+                     only those missing or further on than the copies above are downloaded
    For the same match (createdAt + teams) the best copy wins: one whose balls add up to its
    innings scores, then a finished one, then the one with more balls, then the newest. */
-const src={team:new Map(),live:new Map(),squads:new Map()},parsed=new Map();
+const src={team:new Map(),live:new Map(),squads:new Map(),arch:new Map(),gone:new Set()},parsed=new Map();
 const ms=(v,...f)=>{for(const k of f){const x=v[k];if(x&&typeof x.toMillis==="function")return x.toMillis();if(typeof x==="number")return x}return 0};
 function parse(id,v,ts){
   const ck=id+"|"+ts;let r=parsed.get(ck);
@@ -576,6 +702,12 @@ function reconciles(x){
     if(!bs.length)return !i.totalRuns;
     return bs.reduce((a,b)=>a+(b.runsScored||0)+(b.extraRuns||0),0)===i.totalRuns&&bs.filter(b=>b.isWicket).length===i.wickets})}
 /* Which copy of a match to show: balls that reconcile > finished > more balls > newest. */
+/* the app's TeamHub.matchKey: createdAt + Java hashCode of both team names, in hex */
+function appKey(m){
+  const s=String(m.teamAName).trim().toLowerCase()+"|"+String(m.teamBName).trim().toLowerCase();
+  let h=0;for(let i=0;i<s.length;i++)h=(Math.imul(31,h)+s.charCodeAt(i))|0;
+  return m.createdAt+"_"+(h>>>0).toString(16);
+}
 const rank=x=>[x.ok?1:0,x.m.isCompleted?1:0,x.balls.length,x.ts];
 function betterCopy(a,b){const p=rank(a),q=rank(b);for(let i=0;i<p.length;i++)if(p[i]!==q[i])return p[i]>q[i];return false}
 function notePub(map,pub,ts,p){const o=map.get(pub);if(!o||ts>=o.ts)map.set(pub,{ts,p})}
@@ -583,10 +715,12 @@ function rebuild(){
   const seen=new Map(),all=[],refs=new Map(),latestByPub=new Map();
   for(const [id,e] of src.team)all.push({id:"t"+id,col:"team_matches",docId:id,...e});
   for(const [id,e] of src.live)all.push({id:"l"+id,col:"liveMatches",docId:id,...e});
+  for(const [id,e] of src.arch)all.push({id:"a"+id,col:"match_archive",docId:id,...e});
   all.sort((a,b)=>a.ts-b.ts);
   for(const e of all){
     const p=parse(e.id,e.v,e.ts);if(!p)continue;
     fromPayload(p).forEach(x=>{
+      if(src.gone.has(appKey(x.m)))return;
       const mk=x.m.createdAt+"|"+key(x.m.teamAName,x.m.teamBName);
       if(!refs.has(mk))refs.set(mk,[]);
       refs.get(mk).push({col:e.col,id:e.docId});
@@ -608,14 +742,38 @@ function rebuild(){
   matches=[...seen.values()].filter(x=>x.balls.length||x.m.isCompleted);
   merges=[...latestByPub.values()].flatMap(v=>v.p.playerMerges||[]);
   $$(".sk").forEach(x=>{if(!x.closest("#liveList"))x.remove()});
-  renderHist();renderStats();
+  if(got.team&&got.live)loaded=true;
+  renderHist();renderStats();refreshMatch();
 }
+/* Matches of all phones: read the small index, then fetch only what the page does not have yet. */
+let archBusy=false;
+async function loadArchive(){
+  if(archBusy)return;archBusy=true;
+  try{
+    const idx=(await getDocs(collection(db,"match_index"))).docs.map(d=>({k:d.id,...d.data()}));
+    src.gone=new Set(idx.filter(e=>e.deleted).map(e=>e.k));
+    const have=new Map();
+    matches.forEach(x=>have.set(appKey(x.m),{last:Math.max(0,...x.balls.map(b=>b.timestamp||0)),done:x.m.isCompleted}));
+    const need=idx.filter(e=>{if(e.deleted||src.arch.get(e.k)?.ts===e.updatedAtMillis)return false;
+      const h=have.get(e.k);return !h||e.lastBallAt>h.last||(e.lastBallAt===h.last&&e.isCompleted&&!h.done)});
+    for(let i=0;i<need.length;i+=6){
+      await Promise.all(need.slice(i,i+6).map(async e=>{
+        const v=(await getDoc(doc(db,"match_archive",e.k))).data();
+        if(v&&typeof v.payload==="string")src.arch.set(e.k,{v,ts:e.updatedAtMillis||0})}));
+    }
+    rebuild();
+  }catch(e){/* older Firestore rules: the page still shows the team's matches */console.warn("match archive:",e.message)}
+  archBusy=false;
+}
+const got={team:false,live:false};let archAsked=false;
+function maybeArchive(){if(got.team&&got.live&&!archAsked){archAsked=true;setTimeout(loadArchive,400)}}
 let rbT=0;const soon=()=>{clearTimeout(rbT);rbT=setTimeout(rebuild,250)};
 function listen(name,map,tsFields){
   onSnapshot(collection(db,name),snap=>{
     map.clear();
     snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
     $("#err").innerHTML="";soon();
+    if(name==="team_matches")got.team=true;if(name==="liveMatches")got.live=true;maybeArchive();
   },fail);
 }
 function load(){ /* Refresh button: re-run the merge; listeners already deliver server updates */
@@ -624,13 +782,31 @@ function load(){ /* Refresh button: re-run the merge; listeners already deliver 
     src.team.clear();src.live.clear();
     a.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")src.team.set(d.id,{v,ts:ms(v,"updatedAtMillis","updatedAt")||Date.now()})});
     b.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")src.live.set(d.id,{v,ts:ms(v,"updatedAt")||Date.now()})});
-    rebuild();
+    rebuild();loadArchive();
   }).catch(fail);
 }
 listen("team_matches",src.team,["updatedAtMillis","updatedAt"]);
 listen("liveMatches",src.live,["updatedAt"]);
 listen("team_squads",src.squads,["updatedAtMillis","updatedAt"]);
 syncAdminUi();
+
+/* ---------- Android app ----------
+   Every build on GitHub (.github/workflows/build-apk.yml) publishes its APK as a release. This
+   address always points to the newest one, so the page never has to be changed for an update. */
+const REPO="Jeeva-Udemy/cricket-score",APK="https://github.com/"+REPO+"/releases/latest/download/Wickt.apk";
+let release=null;
+fetch("https://api.github.com/repos/"+REPO+"/releases/latest").then(r=>r.ok?r.json():r.status===404?{none:true}:null).then(r=>{
+  release=r;if(r&&r.tag_name)$("#appL").textContent="Get the app "+r.tag_name}).catch(()=>{});
+$("#app").onclick=()=>{
+  const a=release&&(release.assets||[]).find(x=>x.name==="Wickt.apk");
+  if(release&&(release.none||(release.tag_name&&!a))){
+    openDialog("Wickt for Android",'<div class="empty"><b>The app will be here soon</b>The first download appears after the next app build.</div>');return}
+  const info=a?`Version ${esc(release.tag_name.replace(/^v/,""))} · ${fdate(new Date(release.published_at).getTime())} · ${(a.size/1048576).toFixed(0)} MB`:"Newest version";
+  openDialog("Wickt for Android",`<div class="card" style="display:grid;gap:12px"><div><b>${info}</b></div>
+  <a class="btn go" href="${APK}">Download the APK</a>
+  <ol class="steps"><li>Open the downloaded file on your Android phone.</li><li>If Android asks, allow installing apps from your browser.</li><li>Tap Install. If you already have Wickt, it is updated and your matches stay.</li></ol></div>`);
+};
+route();
 </script>
 </body>
 </html>

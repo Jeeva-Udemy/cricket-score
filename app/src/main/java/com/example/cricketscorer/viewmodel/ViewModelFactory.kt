@@ -28,7 +28,7 @@ class ViewModelFactory(
             modelClass.isAssignableFrom(MatchDashboardViewModel::class.java) ->
                 MatchDashboardViewModel(repository, appContext) as T
             modelClass.isAssignableFrom(OverallDashboardViewModel::class.java) ->
-                OverallDashboardViewModel(repository) as T
+                OverallDashboardViewModel(repository, appContext) as T
             modelClass.isAssignableFrom(LiveMatchesViewModel::class.java) ->
                 LiveMatchesViewModel() as T
             modelClass.isAssignableFrom(TeamViewModel::class.java) ->

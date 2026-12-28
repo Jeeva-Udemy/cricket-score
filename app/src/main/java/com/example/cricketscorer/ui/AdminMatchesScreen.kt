@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,12 +57,12 @@ fun AllPhonesMatches(viewModel: AdminMatchesViewModel, onOpen: (matchKey: String
     }
     val byDay = remember(shown) { shown.groupBy { dayOf(it.createdAt) } }
 
-    when {
+    RefreshBox(refreshing = state.refreshing, onRefresh = { viewModel.refresh() }) { when {
         state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         state.error != null && state.matches.isEmpty() -> Text(
             state.error.orEmpty(),
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(24.dp)
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -126,7 +128,7 @@ fun AllPhonesMatches(viewModel: AdminMatchesViewModel, onOpen: (matchKey: String
                 }
             }
         }
-    }
+    } }
 
     if (confirmSaveAll) {
         AlertDialog(

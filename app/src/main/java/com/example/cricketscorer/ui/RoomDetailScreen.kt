@@ -71,6 +71,7 @@ fun RoomDetailScreen(
     onOpenMatch: (matchId: Long) -> Unit
 ) {
     val roomState by viewModel.roomState.collectAsState()
+    val refreshing by viewModel.refreshing.collectAsState()
     val isActive = viewModel.isActiveRoom(roomCode)
     val inRoom = (roomState as? RoomUiState.InRoom)?.takeIf { it.roomCode == roomCode }
     val matches by remember(roomCode) { viewModel.matchesForRoom(roomCode) }
@@ -137,8 +138,8 @@ fun RoomDetailScreen(
             }
         }
     ) { padding ->
+        RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.padding(padding)) {
         LazyColumn(
-            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -258,6 +259,7 @@ fun RoomDetailScreen(
                     )
                 }
             }
+        }
         }
     }
 

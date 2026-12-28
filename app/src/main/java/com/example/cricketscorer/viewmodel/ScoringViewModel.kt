@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class BatsmanStat(
     val name: String,
@@ -97,7 +98,8 @@ data class ScoringUiState(
     /** The live code's room document: phones in the shared match, and any takeover. */
     val room: CloudSync.RoomInfo? = null,
     val takeoverInProgress: Boolean = false,
-    val takeoverError: String? = null
+    val takeoverError: String? = null,
+    val refreshing: Boolean = false
 ) {
     /** The phone that took over all scoring of this match ("Score from this phone"), if any. */
     val takeoverDeviceId: String?
@@ -600,6 +602,34 @@ class ScoringViewModel(
             }.onFailure {
                 _uiState.value = _uiState.value.copy(takeoverInProgress = false, takeoverError = it.message)
             }
+        }
+    }
+
+    /** Pull down to refresh: the scorer uploads this phone's score again; a view-only phone
+     *  fetches the latest score. Never replaces the scorer's own score. */
+    fun refresh() {
+        val match = _uiState.value.match ?: return
+        if (_uiState.value.refreshing) return
+        _uiState.value = _uiState.value.copy(refreshing = true)
+        viewModelScope.launch {
+            if (_uiState.value.canEditScore) {
+                scheduleCloudPush()
+                delay(600)
+            } else {
+                withTimeoutOrNull(15_000L) {
+                    runCatching {
+                        val latest = CloudSync.fetchSnapshot(liveCodeOf(match)) ?: return@runCatching
+                        val incoming = latest.matches.firstOrNull()
+                        if (incoming?.createdAt == match.createdAt && incoming.matchId == matchId &&
+                            !isSnapshotAlreadyApplied(latest)
+                        ) {
+                            lastRemoteSnapshot = latest
+                            repository.applyMatchSnapshot(latest)
+                        }
+                    }
+                }
+            }
+            _uiState.value = _uiState.value.copy(refreshing = false)
         }
     }
 

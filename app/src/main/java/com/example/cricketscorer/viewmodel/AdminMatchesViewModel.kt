@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Match History → "All phones" (Admin only): every match entered on any phone. */
 class AdminMatchesViewModel(
@@ -27,7 +28,8 @@ class AdminMatchesViewModel(
         val error: String? = null,
         val message: String? = null,
         /** Non-null while saving matches to this phone: "3 of 40". */
-        val progress: String? = null
+        val progress: String? = null,
+        val refreshing: Boolean = false
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -38,6 +40,22 @@ class AdminMatchesViewModel(
         viewModelScope.launch {
             if (TeamSyncManager(repository, appContext).effectiveRole() == TeamRole.ADMIN) start()
             else _state.value = UiState(loading = false, error = "Only an Admin can see matches from all phones.")
+        }
+    }
+
+    /** The list is live already; this also reconnects after an error. */
+    fun refresh() {
+        if (_state.value.refreshing) return
+        _state.value = _state.value.copy(refreshing = true)
+        viewModelScope.launch {
+            withTimeoutOrNull(20_000L) {
+                runCatching {
+                    val manager = TeamSyncManager(repository, appContext)
+                    runCatching { manager.archiveChanged() }
+                    if (manager.effectiveRole() == TeamRole.ADMIN) start()
+                }
+            }
+            _state.value = _state.value.copy(refreshing = false)
         }
     }
 

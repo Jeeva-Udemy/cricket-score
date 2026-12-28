@@ -169,6 +169,22 @@ class HomeViewModel(
         }
     }
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Pull down on Home or Match History: sync with the team and all phones now. */
+    fun refresh() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        viewModelScope.launch {
+            val note = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force = true) }.getOrNull()
+            checkForAppUpdate()
+            refreshAdminRole()
+            _teamSyncMessage.value = note ?: "Everything is up to date."
+            _refreshing.value = false
+        }
+    }
+
     /** Every phone, whatever the role: uploads matches the Admin's "All phones" history doesn't
      *  have yet. Silent — nobody is waiting for it, and the next app open tries again. */
     private suspend fun archiveMatches() {

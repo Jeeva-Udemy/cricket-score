@@ -11,6 +11,8 @@ import com.example.cricketscorer.data.PlayerProfile
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.stats.PlayerDirectory
+import com.example.cricketscorer.stats.PlayerMatchLog
+import com.example.cricketscorer.sync.AllMatches
 import com.example.cricketscorer.sync.PlayerProfileHub
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.google.firebase.firestore.ListenerRegistration
@@ -45,7 +47,10 @@ class PlayerProfilesViewModel(
         val editing: PlayerProfile? = null,
         val saving: Boolean = false,
         val cloudError: String? = null,
-        val message: String? = null
+        val message: String? = null,
+        val refreshing: Boolean = false,
+        /** The open player's matches, newest first. */
+        val matchLog: List<PlayerMatchLog.Entry> = emptyList()
     ) {
         val open: PlayerDirectory.Player? get() = players.firstOrNull { it.key == openKey }
         val canManage: Boolean get() = role == TeamRole.ADMIN || role == TeamRole.MANAGER
@@ -75,10 +80,11 @@ class PlayerProfilesViewModel(
         }
         viewModelScope.launch {
             repository.observePlayerMerges().collect {
-                local = repository.getFullBackupSnapshot()
+                local = AllMatches.snapshot(repository, appContext)
                 rebuild()
             }
         }
+        refresh(force = false)
         listener = runCatching {
             PlayerProfileHub.listen(
                 onUpdate = {
@@ -91,12 +97,34 @@ class PlayerProfilesViewModel(
         }.getOrNull()
     }
 
+    /** Pull down to refresh; also run quietly when the page opens. */
+    fun refresh(force: Boolean = true) {
+        if (_state.value.refreshing) return
+        _state.value = _state.value.copy(refreshing = true)
+        viewModelScope.launch {
+            val note = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force) }.getOrNull()
+            local = AllMatches.snapshot(repository, appContext)
+            rebuild()
+            _state.value = _state.value.copy(
+                refreshing = false,
+                message = if (force && note != null) note else _state.value.message
+            )
+        }
+    }
+
+    private suspend fun loadMatchLog(key: String) {
+        val snapshot = local ?: return
+        val log = withContext(Dispatchers.Default) { PlayerMatchLog.build(snapshot, key) }
+        if (_state.value.openKey == key) _state.value = _state.value.copy(matchLog = log)
+    }
+
     private suspend fun rebuild() {
         val snapshot = local ?: return
         val current = profiles
         val players = withContext(Dispatchers.Default) { PlayerDirectory.build(snapshot, current) }
         _state.value = _state.value.copy(loading = false, players = players)
         pendingOpen?.let { (name, team) -> openByName(name, team) }
+        _state.value.openKey?.let { loadMatchLog(it) }
     }
 
     /** Opens the page of a player tapped on Player Stats / Rankings. */
@@ -111,7 +139,11 @@ class PlayerProfilesViewModel(
     }
 
     fun open(key: String) {
-        _state.value = _state.value.copy(openKey = key, openPhoto = null)
+        val samePlayer = _state.value.openKey == key
+        _state.value = _state.value.copy(
+            openKey = key, openPhoto = null, matchLog = if (samePlayer) _state.value.matchLog else emptyList()
+        )
+        viewModelScope.launch { loadMatchLog(key) }
         val profile = _state.value.open?.profile ?: return
         if (profile.thumbnail.isBlank()) return
         viewModelScope.launch {

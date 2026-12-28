@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -67,6 +68,22 @@ class TeamSyncManager(
         val role = TeamHub.registerMember(profile.mobile, profile.name)
         UserProfileStore.setCachedRole(context, role)
         UserProfileStore.setRegisteredMobile(context, profile.mobile)
+    }
+
+    /**
+     * Pull to refresh: uploads what this phone has, downloads what the others have. Returns null
+     * when all is well, otherwise a message for the user. [force] = false is the quiet version
+     * run when a screen opens; it only looks for new matches of other phones.
+     */
+    suspend fun refreshEverything(force: Boolean): String? {
+        if (force) {
+            withTimeoutOrNull(30_000L) {
+                runCatching { registerIfNeeded() }
+                runCatching { sync(effectiveRole()) }
+                runCatching { archiveChanged() }
+            }
+        }
+        return AllMatches.refresh(repository, context, force)
     }
 
     // ---------- Admin archive: every match from every phone ----------

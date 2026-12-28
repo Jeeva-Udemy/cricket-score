@@ -97,6 +97,13 @@ class TeamViewModel(
         toast("Profile saved.")
     }
 
+    fun logout() {
+        // First, so a late team-list update can't write the old role back.
+        membersListener?.remove()
+        membersListener = null
+        UserProfileStore.logout(appContext)
+    }
+
     /** "root" / "root" — turns this phone into an Admin until logged out. */
     fun adminLogin(username: String, password: String): Boolean {
         if (!UserProfileStore.checkAdminCredentials(username, password)) {

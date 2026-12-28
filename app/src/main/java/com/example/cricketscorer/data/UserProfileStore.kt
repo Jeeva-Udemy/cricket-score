@@ -80,6 +80,16 @@ object UserProfileStore {
     fun setRegisteredMobile(c: Context, mobile: String) =
         prefs(c).edit().putString("registered_mobile", mobile).apply()
 
+    /** Log out: forgets who was using this phone. Matches, teams and settings stay. */
+    fun logout(c: Context) {
+        prefs(c).edit()
+            .remove(KEY_NAME).remove(KEY_MOBILE).remove(KEY_EMAIL).remove(KEY_ONBOARDED)
+            .remove(KEY_ADMIN_SESSION).remove("cached_role").remove("registered_mobile")
+            // The next person gets everything the team shared, not only what's new since now.
+            .remove(KEY_LAST_TEAM_SYNC)
+            .apply()
+    }
+
     // ---- root admin login ----
 
     fun checkAdminCredentials(username: String, password: String): Boolean =

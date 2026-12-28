@@ -89,6 +89,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Only for pull-down-to-refresh (ui/SwipeAndRefresh.kt); version comes from the BOM above.
+    implementation("androidx.compose.material:material")
     implementation("androidx.activity:activity-compose:1.9.0")
 
     // Lifecycle / ViewModel

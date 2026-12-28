@@ -134,6 +134,18 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Player Stats, Rankings, Dashboard and Player Profiles count every match from every phone**, not
+  only the matches on this phone (`sync/AllMatches.kt`). Each match counts once. Matches of other
+  phones are downloaded once and kept as files, so the numbers also show without internet. Matches
+  an Admin deleted are left out on every phone. A player's profile also lists their matches.
+- **Profile icon (Home, top right)** — login details, edit them, Log out. Logging out keeps the
+  matches and teams on the phone.
+- **Pull down to refresh** on the main screens, and **swipe left / right** between Live Score /
+  Scorecard / Overs, Batters / Bowlers and the Match History tabs. Overs show newest first.
+- **Web page**: a match opens on its own page (own address, Back button) with Scorecard and Overs
+  for each innings, and **Get the app** downloads the newest APK. The APK comes from the GitHub
+  release that `.github/workflows/build-apk.yml` publishes on every push to `main`, so the
+  link never changes. The repository must stay public for the download to work.
 - **Wickets name the fielder** — the Wicket dialog asks who took the catch, did the stumping or
   made the run-out (2nd fielder optional). Scorecards show `c Sam b Kumar`, `c & b Kumar`,
   `st Ravi b Kumar`, `run out (Sam/Ravi)`. Catches, stumpings and run-outs count in Player Stats.

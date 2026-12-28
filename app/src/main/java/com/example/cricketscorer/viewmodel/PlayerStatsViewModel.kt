@@ -8,13 +8,16 @@ import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.stats.DuplicateNameSuggester
+import com.example.cricketscorer.sync.AllMatches
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerStatsCalculator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Backs both Player Stats and Rankings — same underlying per-player career aggregate (req:
@@ -59,7 +62,27 @@ class PlayerStatsViewModel(
     private val _canMerge = MutableStateFlow(false)
     val canMerge: StateFlow<Boolean> = _canMerge.asStateFlow()
 
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Set when the other phones' matches couldn't be fetched — the numbers are then incomplete. */
+    private val _cloudNote = MutableStateFlow<String?>(null)
+    val cloudNote: StateFlow<String?> = _cloudNote.asStateFlow()
+
+    /** Pull down to refresh; also run quietly ([force] = false) when the screen opens. */
+    fun refresh(force: Boolean = true) {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        viewModelScope.launch {
+            _cloudNote.value = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force) }.getOrNull()
+            recompute(_merges.value)
+            _refreshing.value = false
+        }
+    }
+
     init {
+        refresh(force = false)
         viewModelScope.launch {
             val role = TeamSyncManager(repository, appContext).effectiveRole()
             _canMerge.value = role == TeamRole.ADMIN || role == TeamRole.MANAGER
@@ -73,13 +96,11 @@ class PlayerStatsViewModel(
     }
 
     private suspend fun recompute(merges: List<PlayerMergeEntity>) {
-        // Reuses the same full-database snapshot Backup/Resync already builds — a local
-        // scorer app's data volumes make "fetch everything, aggregate in Kotlin" simpler
-        // and safer than a bespoke set of stats queries.
-        val snapshot = repository.getFullBackupSnapshot()
-        _players.value = PlayerStatsCalculator.computePlayerStats(
-            snapshot.matches, snapshot.innings, snapshot.ballEvents, merges
-        )
+        // Every match from every phone, not only the ones in this phone's database.
+        val snapshot = AllMatches.snapshot(repository, appContext)
+        _players.value = withContext(Dispatchers.Default) {
+            PlayerStatsCalculator.computePlayerStats(snapshot.matches, snapshot.innings, snapshot.ballEvents, merges)
+        }
         val validKeys = _players.value.map { it.playerKey }.toSet()
         _selectedKeys.value = _selectedKeys.value.filter { it in validKeys }.toSet()
         _isLoading.value = false

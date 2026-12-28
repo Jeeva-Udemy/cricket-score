@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
@@ -74,41 +76,43 @@ fun RankingsScreen(
                 Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Bowlers") })
             }
 
-            val list = if (tabIndex == 0) batters else bowlers
+            SwipeTabs(selected = tabIndex, count = 2, onSelect = { tabIndex = it }) { page ->
+                val list = if (page == 0) batters else bowlers
 
-            when {
-                isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                list.isEmpty() -> Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (tabIndex == 0) "No batting innings recorded yet." else "No bowling recorded yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                else -> LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    itemsIndexed(list, key = { _, p -> p.playerKey }) { index, player ->
-                        SelectablePlayerCard(
-                            player = player,
-                            mergeMode = mergeMode,
-                            isSelected = player.playerKey in selectedKeys,
-                            onToggle = { viewModel.toggleSelection(it) },
-                            onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) {
-                                { viewModel.revertPlayer(player) }
-                            } else null,
-                            onOpen = { onOpenPlayer(player.playerName, player.team) }
-                        ) {
-                            if (tabIndex == 0) {
-                                BatterRankingRow(rank = index + 1, player = player)
-                            } else {
-                                BowlerRankingRow(rank = index + 1, player = player)
+                when {
+                    isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    list.isEmpty() -> Box(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (page == 0) "No batting innings recorded yet." else "No bowling recorded yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else -> LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        itemsIndexed(list, key = { _, p -> p.playerKey }) { index, player ->
+                            SelectablePlayerCard(
+                                player = player,
+                                mergeMode = mergeMode,
+                                isSelected = player.playerKey in selectedKeys,
+                                onToggle = { viewModel.toggleSelection(it) },
+                                onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) {
+                                    { viewModel.revertPlayer(player) }
+                                } else null,
+                                onOpen = { onOpenPlayer(player.playerName, player.team) }
+                            ) {
+                                if (page == 0) {
+                                    BatterRankingRow(rank = index + 1, player = player)
+                                } else {
+                                    BowlerRankingRow(rank = index + 1, player = player)
+                                }
                             }
                         }
                     }

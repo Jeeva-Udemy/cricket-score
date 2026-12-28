@@ -260,28 +260,33 @@ fun ScoringScreen(
         }
 
         // ---- Main Tab Content ----
-        when (state.selectedSubTab) {
-            0 -> LiveScoreTabContent(
-                viewModel = viewModel,
-                state = state,
-                onEditBatsmen = { if (state.canEditScore) showEditBatsmenDialog = true },
-                onEditBowler = {
-                    if (state.canEditScore) {
-                        isBowlerChangeMandatory = false
-                        showEditBowlerDialog = true
-                    }
-                },
-                onWicketClick = { if (state.canEditScore) showWicketDialog = true },
-                onExtraClick = { if (state.canEditScore) showExtraDialogFor = it },
-                onPenaltyClick = { if (state.canEditScore) showPenaltyDialog = true },
-                onOverthrowClick = { if (state.canEditScore) showOverthrowDialog = true },
-                onCompleteInningsClick = { if (state.canEditScore) showCompleteInningsDialog = true },
-                onSetTargetClick = { if (state.canEditScore) showSetTargetDialog = true },
-                onStartSuperOverClick = { showSuperOverTeamDialog = true },
-                onTakeOverClick = { showTakeoverDialog = true }
-            )
-            1 -> ScorecardTabContent(state = state)
-            2 -> OversTabContent(state = state)
+        // Swipe left / right between the three tabs; pull down to refresh.
+        SwipeTabs(selected = state.selectedSubTab, count = 3, onSelect = { viewModel.selectSubTab(it) }) { tab ->
+            RefreshBox(refreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
+                when (tab) {
+                    0 -> LiveScoreTabContent(
+                        viewModel = viewModel,
+                        state = state,
+                        onEditBatsmen = { if (state.canEditScore) showEditBatsmenDialog = true },
+                        onEditBowler = {
+                            if (state.canEditScore) {
+                                isBowlerChangeMandatory = false
+                                showEditBowlerDialog = true
+                            }
+                        },
+                        onWicketClick = { if (state.canEditScore) showWicketDialog = true },
+                        onExtraClick = { if (state.canEditScore) showExtraDialogFor = it },
+                        onPenaltyClick = { if (state.canEditScore) showPenaltyDialog = true },
+                        onOverthrowClick = { if (state.canEditScore) showOverthrowDialog = true },
+                        onCompleteInningsClick = { if (state.canEditScore) showCompleteInningsDialog = true },
+                        onSetTargetClick = { if (state.canEditScore) showSetTargetDialog = true },
+                        onStartSuperOverClick = { showSuperOverTeamDialog = true },
+                        onTakeOverClick = { showTakeoverDialog = true }
+                    )
+                    1 -> ScorecardTabContent(state = state)
+                    2 -> OversTabContent(state = state)
+                }
+            }
         }
     }
 
@@ -805,10 +810,14 @@ private fun ScorecardTabContent(state: com.example.cricketscorer.viewmodel.Scori
 
 @Composable
 private fun OversTabContent(state: com.example.cricketscorer.viewmodel.ScoringUiState) {
-    val overSummaries = state.overSummaries
+    // Newest over on top, like the live match view.
+    val overSummaries = state.overSummaries.asReversed()
 
     if (overSummaries.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text("No overs completed yet in this innings.")
         }
         return

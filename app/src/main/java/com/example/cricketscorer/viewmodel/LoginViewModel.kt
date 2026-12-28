@@ -25,7 +25,8 @@ class LoginViewModel(
     private val appContext: Context
 ) : ViewModel() {
 
-    val savedProfile: UserProfileStore.Profile = UserProfileStore.get(appContext)
+    /** Read each time: this ViewModel outlives a log out. */
+    val savedProfile: UserProfileStore.Profile get() = UserProfileStore.get(appContext)
 
     private val _working = MutableStateFlow(false)
     val working: StateFlow<Boolean> = _working.asStateFlow()

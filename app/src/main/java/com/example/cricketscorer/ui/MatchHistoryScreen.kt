@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -94,6 +97,9 @@ fun MatchHistoryScreen(
     val isAdmin by viewModel.isAdmin.collectAsState()
     // Admin: 0 = every match from every phone (default), 1 = only what is on this phone.
     var adminTab by rememberSaveable { mutableStateOf(0) }
+    val refreshing by viewModel.refreshing.collectAsState()
+    // Kept here so the list doesn't jump to the top when selection mode starts or ends.
+    val listState = rememberLazyListState()
     val showAllPhones = isAdmin && adminTab == 0 && !isSelectionMode
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     // Single match awaiting delete confirmation (Admin's per-match delete button).
@@ -224,75 +230,85 @@ fun MatchHistoryScreen(
             }
         }
 
-        if (showAllPhones) {
-            allPhonesContent()
-        } else if (matches.isEmpty()) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Text(
-                        text = if (selectedDateMillis != null) {
-                            "No matches played on ${utcDateDisplay(selectedDateMillis!!)}."
-                        } else {
-                            "No past matches found. Start a new match to see it here!"
-                        },
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier.fillMaxWidth().fillMaxSize()
-            ) {
-                groupedByDay.forEach { group ->
-                    val expanded = group.dateKey in expandedDays
-                    item(key = "day_${group.dateKey}") {
-                        DayHeaderCard(
-                            millis = group.matches.first().createdAt,
-                            matchCount = group.matches.size,
-                            expanded = expanded,
-                            onClick = {
-                                expandedDays = if (expanded) expandedDays - group.dateKey
-                                else expandedDays + group.dateKey
-                            }
-                        )
+        val thisPhone: @Composable () -> Unit = {
+            RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
+                if (matches.isEmpty()) {
+                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Text(
+                                text = if (selectedDateMillis != null) {
+                                    "No matches played on ${utcDateDisplay(selectedDateMillis!!)}."
+                                } else {
+                                    "No past matches found. Start a new match to see it here!"
+                                },
+                                modifier = Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
-                    if (expanded) {
-                        items(group.matches, key = { it.matchId }) { match ->
-                            val isSelected = selectedMatchIds.contains(match.matchId)
-                            Column(modifier = Modifier.padding(start = 12.dp)) {
-                                MatchHistoryCard(
-                                    match = match,
-                                    isSelected = isSelected,
-                                    isSelectionMode = isSelectionMode,
-                                    isAdmin = isAdmin,
-                                    onDelete = { matchToDelete = match },
-                                    onFetchPlayerOfTheMatch = { viewModel.playerOfTheMatch(match) },
-                                    onOpenDashboard = { onOpenDashboard(match.matchId) },
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        modifier = Modifier.fillMaxWidth().fillMaxSize()
+                    ) {
+                        groupedByDay.forEach { group ->
+                            val expanded = group.dateKey in expandedDays
+                            item(key = "day_${group.dateKey}") {
+                                DayHeaderCard(
+                                    millis = group.matches.first().createdAt,
+                                    matchCount = group.matches.size,
+                                    expanded = expanded,
                                     onClick = {
-                                        if (isSelectionMode) {
-                                            viewModel.toggleMatchSelection(match.matchId)
-                                        } else {
-                                            onOpenMatch(match.matchId)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        viewModel.toggleMatchSelection(match.matchId)
-                                    },
-                                    onCheckedChange = {
-                                        viewModel.toggleMatchSelection(match.matchId)
+                                        expandedDays = if (expanded) expandedDays - group.dateKey
+                                        else expandedDays + group.dateKey
                                     }
                                 )
+                            }
+                            if (expanded) {
+                                items(group.matches, key = { it.matchId }) { match ->
+                                    val isSelected = selectedMatchIds.contains(match.matchId)
+                                    Column(modifier = Modifier.padding(start = 12.dp)) {
+                                        MatchHistoryCard(
+                                            match = match,
+                                            isSelected = isSelected,
+                                            isSelectionMode = isSelectionMode,
+                                            isAdmin = isAdmin,
+                                            onDelete = { matchToDelete = match },
+                                            onFetchPlayerOfTheMatch = { viewModel.playerOfTheMatch(match) },
+                                            onOpenDashboard = { onOpenDashboard(match.matchId) },
+                                            onClick = {
+                                                if (isSelectionMode) {
+                                                    viewModel.toggleMatchSelection(match.matchId)
+                                                } else {
+                                                    onOpenMatch(match.matchId)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                viewModel.toggleMatchSelection(match.matchId)
+                                            },
+                                            onCheckedChange = {
+                                                viewModel.toggleMatchSelection(match.matchId)
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        if (isAdmin && !isSelectionMode) {
+            SwipeTabs(selected = adminTab, count = 2, onSelect = { adminTab = it }) { page ->
+                if (page == 0) allPhonesContent() else thisPhone()
+            }
+        } else {
+            thisPhone()
         }
     }
 

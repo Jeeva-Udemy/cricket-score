@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
@@ -55,8 +57,8 @@ fun LiveMatchesScreen(
                 }
             }
         )
-        when {
-            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        RefreshBox(refreshing = state.loading && state.matches.isNotEmpty(), onRefresh = { viewModel.start() }) { when {
+            state.loading && state.matches.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
             state.error != null && state.matches.isEmpty() -> CenteredMessage(
@@ -75,13 +77,13 @@ fun LiveMatchesScreen(
             ) {
                 items(state.matches, key = { it.code }) { LiveMatchCard(it, onClick = { onOpenMatch(it.code) }) }
             }
-        }
+        } }
     }
 }
 
 @Composable
 private fun CenteredMessage(title: String, body: String, action: (@Composable () -> Unit)? = null) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

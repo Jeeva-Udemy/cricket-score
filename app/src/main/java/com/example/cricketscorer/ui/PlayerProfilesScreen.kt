@@ -76,10 +76,14 @@ import com.example.cricketscorer.backup.PhotoUtils
 import com.example.cricketscorer.data.PlayerProfile
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.stats.PlayerDirectory
+import com.example.cricketscorer.stats.PlayerMatchLog
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.viewmodel.PlayerProfilesViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Player Profiles (req: "profile picture and details ... just like we have in Cricbuzz"): the
@@ -188,9 +192,16 @@ fun PlayerProfilesScreen(
                     photo = state.openPhoto,
                     canEdit = state.canEdit(open),
                     canManage = state.canManage,
+                    matchLog = state.matchLog,
+                    refreshing = state.refreshing,
+                    onRefresh = { viewModel.refresh() },
                     onAddDetails = { viewModel.startEdit(open) }
                 )
-                else -> PlayerList(state = state, onOpen = { viewModel.open(it) })
+                else -> PlayerList(
+                    state = state,
+                    onRefresh = { viewModel.refresh() },
+                    onOpen = { viewModel.open(it) }
+                )
             }
         }
     }
@@ -218,7 +229,11 @@ fun PlayerProfilesScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerList(state: PlayerProfilesViewModel.UiState, onOpen: (key: String) -> Unit) {
+private fun PlayerList(
+    state: PlayerProfilesViewModel.UiState,
+    onRefresh: () -> Unit,
+    onOpen: (key: String) -> Unit
+) {
     if (state.loading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
@@ -228,7 +243,7 @@ private fun PlayerList(state: PlayerProfilesViewModel.UiState, onOpen: (key: Str
         val q = search.trim().lowercase()
         state.players.filter { q.isEmpty() || q in it.name.lowercase() || q in it.team.lowercase() }
     }
-    LazyColumn(
+    RefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) { LazyColumn(
         modifier = Modifier.fillMaxSize(),
         // Room at the bottom so the add button never covers the last player.
         contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp),
@@ -290,7 +305,7 @@ private fun PlayerList(state: PlayerProfilesViewModel.UiState, onOpen: (key: Str
                 }
             }
         }
-    }
+    } }
 }
 
 /** Round photo, or the player's initials when there is none. */
@@ -334,10 +349,13 @@ private fun PlayerPage(
     photo: String?,
     canEdit: Boolean,
     canManage: Boolean,
+    matchLog: List<PlayerMatchLog.Entry>,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onAddDetails: () -> Unit
 ) {
     val profile = player.profile
-    Column(
+    RefreshBox(refreshing = refreshing, onRefresh = onRefresh) { Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -399,6 +417,36 @@ private fun PlayerPage(
             )
         } else {
             CareerStats(stats)
+            if (matchLog.isNotEmpty()) MatchByMatch(matchLog)
+        }
+    } }
+}
+
+/** Match history of one player: every match from every phone, newest first. */
+@Composable
+private fun MatchByMatch(log: List<PlayerMatchLog.Entry>) {
+    var showAll by remember(log.firstOrNull()?.matchId) { mutableStateOf(false) }
+    val dates = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    InfoSection("Match by match (${log.size})") {
+        (if (showAll) log else log.take(10)).forEach { m ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(m.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${dates.format(Date(m.playedAt))} • ${m.result}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val did = listOfNotNull(
+                    m.batting.takeIf { it.isNotBlank() }?.let { "Bat $it" },
+                    m.bowling.takeIf { it.isNotBlank() }?.let { "Bowl $it" },
+                    m.fielding.takeIf { it.isNotBlank() }
+                )
+                Text(did.joinToString("  •  ").ifBlank { "Did not bat or bowl" }, style = MaterialTheme.typography.bodySmall)
+            }
+            Divider()
+        }
+        if (!showAll && log.size > 10) {
+            TextButton(onClick = { showAll = true }) { Text("Show all ${log.size} matches") }
         }
     }
 }

@@ -63,6 +63,8 @@ fun OverallDashboardScreen(viewModel: OverallDashboardViewModel, onNavigateBack:
     val loading by viewModel.loading.collectAsState()
     val days by viewModel.days.collectAsState()
     val selectedDay by viewModel.selectedDay.collectAsState()
+    val refreshing by viewModel.refreshing.collectAsState()
+    val cloudNote by viewModel.cloudNote.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -70,7 +72,7 @@ fun OverallDashboardScreen(viewModel: OverallDashboardViewModel, onNavigateBack:
                 Column {
                     Text("Dashboard")
                     Text(
-                        days.firstOrNull { it.key == selectedDay }?.label ?: "All matches",
+                        days.firstOrNull { it.key == selectedDay }?.label ?: "All matches from all phones",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -82,17 +84,27 @@ fun OverallDashboardScreen(viewModel: OverallDashboardViewModel, onNavigateBack:
                 }
             }
         )
-        when {
+        cloudNote?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+        RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) { when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            data.totalMatches == 0 -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            data.totalMatches == 0 -> Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
                 Text("Play a match to see the dashboard.", style = MaterialTheme.typography.bodyMedium)
             }
             else -> {
                 // Per-day dashboard: "All matches" (overall) or just one day's matches.
-                if (days.isNotEmpty()) DaySelector(days, selectedDay, viewModel::selectDay)
-                DashboardContent(data)
+                Column(Modifier.fillMaxSize()) {
+                    if (days.isNotEmpty()) DaySelector(days, selectedDay, viewModel::selectDay)
+                    DashboardContent(data)
+                }
             }
-        }
+        } }
     }
 }
 

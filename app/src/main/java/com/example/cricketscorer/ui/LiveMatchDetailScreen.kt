@@ -51,6 +51,7 @@ import com.example.cricketscorer.sync.CloudSync
 import com.example.cricketscorer.sync.MatchArchive
 import com.example.cricketscorer.viewmodel.describeCloudError
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Read-only view of a match from the Live Match tab: the same innings details (Scorecard and
@@ -67,6 +68,7 @@ fun LiveMatchDetailScreen(
     onOpenScoring: (matchId: Long) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     var askTakeover by remember { mutableStateOf(false) }
     var takingOver by remember { mutableStateOf(false) }
     var takeoverError by remember { mutableStateOf<String?>(null) }
@@ -118,7 +120,15 @@ fun LiveMatchDetailScreen(
                         }
                     }
                 }
-                MatchSnapshotContent(snapshot!!)
+                MatchSnapshotContent(snapshot!!, refreshing) {
+                    refreshing = true
+                    scope.launch {
+                        withTimeoutOrNull(15_000L) {
+                            runCatching { CloudSync.fetchSnapshot(code) }.getOrNull()?.let { snapshot = it }
+                        }
+                        refreshing = false
+                    }
+                }
             }
         }
     }
@@ -166,10 +176,13 @@ internal fun TakeoverDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
     var snapshot by remember { mutableStateOf<BackupSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(matchKey) {
+    var loads by remember { mutableStateOf(1) } // +1 = load again
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(matchKey, loads) {
         runCatching { MatchArchive.fetch(matchKey) }
-            .onSuccess { snapshot = it; if (it == null) error = "This match is no longer available." }
+            .onSuccess { if (it != null) snapshot = it else error = "This match is no longer available." }
             .onFailure { error = describeCloudError(it) }
+        refreshing = false
     }
     val match = snapshot?.matches?.firstOrNull()
     Column(Modifier.fillMaxSize()) {
@@ -183,7 +196,10 @@ fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
         )
         val loaded = snapshot
         when {
-            loaded != null -> MatchSnapshotContent(loaded)
+            loaded != null -> MatchSnapshotContent(loaded, refreshing) {
+                refreshing = true
+                loads++
+            }
             error != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(error ?: "", color = MaterialTheme.colorScheme.error)
             }
@@ -194,7 +210,7 @@ fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
 
 /** Score header, innings tabs, Scorecard and Overs of one match snapshot. */
 @Composable
-private fun MatchSnapshotContent(snap: BackupSnapshot) {
+private fun MatchSnapshotContent(snap: BackupSnapshot, refreshing: Boolean, onRefresh: () -> Unit) {
     var selectedInnings by remember { mutableStateOf<Int?>(null) }
     var subTab by remember { mutableStateOf(0) }
     val match = snap.matches.firstOrNull()
@@ -246,8 +262,12 @@ private fun MatchSnapshotContent(snap: BackupSnapshot) {
         Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Scorecard") })
         Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Overs") })
     }
-    if (subTab == 0) LiveScorecard(inn.battingTeam, inn.bowlingTeam, inn, balls)
-    else LiveOvers(balls)
+    SwipeTabs(selected = subTab, count = 2, onSelect = { subTab = it }) { page ->
+        RefreshBox(refreshing = refreshing, onRefresh = onRefresh) {
+            if (page == 0) LiveScorecard(inn.battingTeam, inn.bowlingTeam, inn, balls)
+            else LiveOvers(balls)
+        }
+    }
 }
 
 @Composable
@@ -333,7 +353,10 @@ private fun LiveScorecard(
 @Composable
 private fun LiveOvers(balls: List<BallEventEntity>) {
     if (balls.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text("No balls bowled yet in this innings.")
         }
         return
