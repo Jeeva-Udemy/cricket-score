@@ -5,14 +5,11 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.runtime.produceState
-import android.util.LruCache
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,16 +52,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.backup.PhotoUtils
 import com.example.cricketscorer.data.PlayerProfile
@@ -224,6 +217,8 @@ private fun PlayerList(
             PlayerSort.MATCHES -> found.sortedByDescending { it.stats?.matches ?: 0 }
         }
     }
+    var viewing by remember { mutableStateOf<PlayerProfile?>(null) }
+    viewing?.let { ProfilePhotoDialog(it) { viewing = null } }
     RefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) { LazyColumn(
         modifier = Modifier.fillMaxSize(),
         // Room at the bottom so the add button never covers the last player.
@@ -262,7 +257,8 @@ private fun PlayerList(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    PlayerPhoto(player.profile?.thumbnail, player.name, 48.dp)
+                    val photo = player.profile?.takeIf { it.thumbnail.isNotBlank() }
+                    PlayerPhoto(photo?.thumbnail, player.name, 48.dp, onClick = photo?.let { p -> { viewing = p } })
                     Column(Modifier.weight(1f)) {
                         Text(
                             player.name + if (player.key == state.mine?.key) " (you)" else "",
@@ -290,37 +286,6 @@ private fun PlayerList(
     } }
 }
 
-/** Decoded photos, so scrolling back up doesn't decode them again. Up to 8 MB. */
-private val photoCache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
-}
-
-/** Round photo, or the player's initials when there is none (or until it is decoded). */
-@Composable
-private fun PlayerPhoto(base64: String?, name: String, size: Dp) {
-    val text = base64?.takeIf { it.isNotBlank() }
-    val bitmap by produceState(text?.let { photoCache.get(it) }, text) {
-        value = text?.let { t ->
-            photoCache.get(t) ?: withContext(Dispatchers.Default) { PhotoUtils.decode(t)?.asImageBitmap() }?.also { photoCache.put(t, it) }
-        }
-    }
-    PhotoCircle(bitmap, name, size)
-}
-
-@Composable
-private fun PhotoCircle(bitmap: ImageBitmap?, name: String, size: Dp) {
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = "Photo of $name",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(CircleShape)
-        )
-    } else {
-        Initials(name, size.value.toInt())
-    }
-}
-
 // ------------------------------------------------------------------ one player
 
 @Composable
@@ -345,7 +310,10 @@ private fun PlayerPage(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // The small photo shows at once; the full one replaces it when downloaded.
-            PlayerPhoto(photo ?: profile?.thumbnail, player.name, 128.dp)
+            var viewing by remember { mutableStateOf(false) }
+            val hasPhoto = profile != null && profile.thumbnail.isNotBlank()
+            PlayerPhoto(photo ?: profile?.thumbnail, player.name, 128.dp, onClick = if (hasPhoto) ({ viewing = true }) else null)
+            if (viewing && profile != null) ProfilePhotoDialog(profile) { viewing = false }
             Text(
                 player.name + (profile?.jerseyNumber?.takeIf { it.isNotBlank() }?.let { "  #$it" } ?: ""),
                 style = MaterialTheme.typography.headlineSmall,

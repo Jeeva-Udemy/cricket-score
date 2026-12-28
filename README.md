@@ -136,6 +136,21 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Test matches (Admin)** — "Test match" when starting a match, or when creating a shared match.
+  It stays out of stats, other phones' match lists, backups, the archive and the web page's history.
+  Its code starts with TEST and it is mirrored only to the `test_...` collections (`data/TestMode.kt`).
+  On the web page, only a logged-in Admin sees it, under Live.
+- **Match photos** — match > Photos, in the app and on the web page. Pictures are saved in the Google
+  Drive of whoever adds them (folder "Wickt match photos", `backup/DrivePhotos.kt`) and shared as
+  "anyone with the link"; Firestore `match_photos` only holds the Drive file ids. Needs the
+  `drive.file` scope on the OAuth consent screen, and every uploader as a test user while that
+  screen is in "Testing".
+- **Profile picture** — shown in the icon on Home and in My account; tap a picture to see all of it.
+- **Celebrations** — 50, 100, hat-tricks (wickets, 4s, 6s), 5 wickets, and a short one for every 4, 6
+  and wicket, on every phone and web page following the match. Rules: `stats/Milestones.kt` and
+  `moment()` in index.html; keep them the same. 50s and 100s are in Stats, profiles and the web page.
+- **Redeploy `firestore.rules`** — new: `match_photos`, `test_liveMatches`, `test_rooms`,
+  `test_live_scores`, `test_match_photos`.
 - **New look ("Nordic Ice / Mint")** — all colours, light and dark, are in `ui/theme/WicktTheme.kt`
   and shared parts in `ui/WicktComponents.kt`. My account → Appearance: Same as phone / Light / Dark.
 - **Four tabs at the bottom: Home, Matches, Stats, Teams.** Everything else moved: Share Data,

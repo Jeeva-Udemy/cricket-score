@@ -130,7 +130,8 @@ private fun one(value: Double?) = value?.let { formatDecimal(it) } ?: "-"
 private fun battingFigures(p: PlayerCareerStats): List<Pair<String, String>> = p.batting.let { b ->
     listOf(
         "Inns" to "${b.innings}", "Avg" to one(b.average), "SR" to one(b.strikeRate),
-        "Best" to "${b.highScore}${if (b.highScoreNotOut) "*" else ""}", "4s/6s" to "${b.fours}/${b.sixes}"
+        "Best" to "${b.highScore}${if (b.highScoreNotOut) "*" else ""}", "4s/6s" to "${b.fours}/${b.sixes}",
+        "50s/100s" to "${b.fifties}/${b.hundreds}"
     )
 }
 
@@ -143,7 +144,7 @@ private fun allFigures(p: PlayerCareerStats): List<Pair<String, String>> = listO
     "Econ" to one(p.bowling.economy), "Catches" to "${p.fielding.catches}"
 )
 
-/** Rank, name, the number that counts, and five small figures below. */
+/** Rank, name, the number that counts, and the small figures below. */
 @Composable
 private fun StatLine(
     rank: Int?, player: PlayerCareerStats, quiet: androidx.compose.ui.graphics.Color,

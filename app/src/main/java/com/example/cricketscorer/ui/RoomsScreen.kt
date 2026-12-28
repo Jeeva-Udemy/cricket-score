@@ -1,5 +1,6 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.TestMode
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,8 @@ fun RoomsScreen(viewModel: RoomsViewModel, onNavigateBack: () -> Unit, onOpenRoo
     fun stopSelecting() { selectMode = false; viewModel.clearRoomSelection() }
     BackHandler(enabled = selecting) { stopSelecting() }
     var joining by rememberSaveable { mutableStateOf(false) }
+    var asTest by rememberSaveable { mutableStateOf(false) }
+    val canTest = remember { viewModel.canTest }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     // Opens the shared match only after creating or joining it here, not when the page merely
@@ -108,14 +111,15 @@ fun RoomsScreen(viewModel: RoomsViewModel, onNavigateBack: () -> Unit, onOpenRoo
             Column(Modifier.fillMaxWidth().padding(PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!joining) (roomState as? RoomUiState.Error)?.let { ErrorText(it.message) }
                 val working = roomState is RoomUiState.Working
+                if (canTest) TestChoice(asTest) { asTest = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { viewModel.dismissRoomError(); joining = true }, enabled = !working, shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                     ) { Text("Join", fontWeight = FontWeight.Bold) }
-                    WideButton(if (working && !joining) "Creating…" else "Create", modifier = Modifier.weight(1f), enabled = !working, onClick = {
+                    WideButton(if (working && !joining) "Creating…" else if (asTest) "Create test" else "Create", modifier = Modifier.weight(1f), enabled = !working, onClick = {
                         waiting = true
-                        viewModel.createRoom()
+                        viewModel.createRoom(asTest)
                     })
                 }
             }
@@ -136,6 +140,15 @@ fun RoomsScreen(viewModel: RoomsViewModel, onNavigateBack: () -> Unit, onOpenRoo
     )
 }
 
+/** Admins only: start this match as a test. */
+@Composable
+internal fun TestChoice(on: Boolean, onChange: (Boolean) -> Unit) {
+    Column {
+        CheckRow("Test match", on, onChange)
+        QuietText("For trying things out. It stays out of the stats, the match lists of other phones, backups and the web page's history.")
+    }
+}
+
 @Composable
 private fun RoomCard(
     room: RoomStore.SavedRoom, active: Boolean, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit
@@ -150,6 +163,7 @@ private fun RoomCard(
                 )
                 QuietText("Code ${room.roomCode}  •  ${formatRelativeTime(room.createdAt)}")
             }
+            if (TestMode.isTestCode(room.roomCode)) TestTag()
             if (active) Tag("Active", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
         }
     }

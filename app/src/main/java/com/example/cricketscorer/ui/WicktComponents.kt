@@ -229,6 +229,10 @@ internal fun Tag(
     }
 }
 
+/** On everything that belongs to a test match, so it is never taken for a real one. */
+@Composable
+internal fun TestTag() = Tag("TEST", MaterialTheme.cricket.extra, MaterialTheme.cricket.onExtra)
+
 @Composable
 internal fun LiveTag() {
     val pulse by rememberInfiniteTransition(label = "live").animateFloat(

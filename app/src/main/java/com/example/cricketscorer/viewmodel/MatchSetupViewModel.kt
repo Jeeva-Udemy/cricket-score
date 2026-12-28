@@ -1,5 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.data.TestMode
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,11 @@ class MatchSetupViewModel(
     private var activeRoom by mutableStateOf<RoomStore.ActiveRoom?>(null)
         private set
     val activeRoomCode: String? get() = activeRoom?.roomCode
+
+    /** Admins can start a one-phone match as a test. In a shared match the code decides. */
+    val canTest: Boolean get() = activeRoom == null && TestMode.isAdmin(appContext)
+    var testChosen by mutableStateOf(false)
+    val isTest: Boolean get() = if (activeRoom != null) TestMode.isTestCode(activeRoomCode) else testChosen && canTest
 
     private var roomConfigured = false
 
@@ -197,7 +203,8 @@ class MatchSetupViewModel(
         errorMessage = null
         if (starting) return
         starting = true
-        setupPrefs.edit().putString("overs", totalOvers).putString("players", playersPerTeam).apply()
+        val test = isTest
+        if (!test) setupPrefs.edit().putString("overs", totalOvers).putString("players", playersPerTeam).apply()
 
         val teamA = teamAName.trim()
         val teamB = teamBName.trim()
@@ -206,7 +213,7 @@ class MatchSetupViewModel(
         // one) is remembered from this point on — see RecentPlayersStore / ScoringViewModel's
         // existingBowlers & availableIncomingBatsmen, which offer these as dropdown
         // suggestions during live scoring exactly like a saved squad's players would be.
-        RecentPlayersStore.addNames(
+        if (!test) RecentPlayersStore.addNames(
             appContext,
             listOf(strikerName, nonStrikerName, openingBowlerName)
         )
@@ -227,7 +234,7 @@ class MatchSetupViewModel(
                 tossDecision = tossDecision,
                 currentInningsNumber = 1,
                 enteredBy = UserProfileStore.get(appContext).name.ifBlank { null },
-                liveCode = CloudSync.localLiveCode(deviceId, matchId),
+                liveCode = CloudSync.localLiveCode(deviceId, matchId, test),
                 originDeviceId = deviceId
             )
             repository.createMatch(match)

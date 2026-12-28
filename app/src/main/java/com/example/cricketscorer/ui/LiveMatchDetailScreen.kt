@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.isTest
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,13 +75,14 @@ fun LiveMatchDetailScreen(
     }
 
     val match = snapshot?.matches?.firstOrNull()
+    val celebration = rememberCelebration(match?.matchId ?: 0L, snapshot?.takeIf { match != null }?.ballEvents)
 
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize()) {
         ScreenBar(
             if (match != null) "${match.teamAName} vs ${match.teamBName}" else "Live match", onBack = onNavigateBack,
             subtitle = when {
                 takingOver -> "Getting the latest score…"
-                match != null && !match.isCompleted -> "View only, updates by itself"
+                match != null && !match.isCompleted -> (if (match.isTest) "TEST MATCH  •  " else "") + "View only, updates by itself"
                 else -> null
             },
             actions = {
@@ -104,6 +107,7 @@ fun LiveMatchDetailScreen(
             }
         }
     }
+    CelebrationOverlay(celebration) }
 
     if (askTakeover) {
         val inn = snapshot?.innings?.filter { it.matchId == match?.matchId }?.maxByOrNull { it.inningsNumber }
@@ -232,11 +236,11 @@ private fun MatchSnapshotContent(snap: BackupSnapshot, refreshing: Boolean, onRe
             BigChoice(if (it.isSuperOver) "Super Over: ${it.battingTeam}" else it.battingTeam, i == active, { chosen = i }, Modifier.weight(1f))
         }
     }
-    SegmentTabs(listOf("Scorecard", "Overs"), tab, { tab = it })
-    SwipeTabs(selected = tab, count = 2, onSelect = { tab = it }) { page ->
+    SegmentTabs(listOf("Scorecard", "Overs", "Photos"), tab, { tab = it })
+    SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }) { page ->
         RefreshBox(refreshing = refreshing, onRefresh = onRefresh) {
             val card = rememberScorecard(inn, balls)
-            if (page == 0) ScorecardView(card) else OversView(card)
+            when (page) { 0 -> ScorecardView(card); 1 -> OversView(card); else -> MatchPhotosTab(match) }
         }
     }
 }

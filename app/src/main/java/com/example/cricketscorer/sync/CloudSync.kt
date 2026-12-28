@@ -1,5 +1,6 @@
 package com.example.cricketscorer.sync
 
+import com.example.cricketscorer.data.TestMode
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.Executors
@@ -62,11 +63,15 @@ object CloudSync {
     private val mainThread by lazy { Handler(Looper.getMainLooper()) }
     private fun onMain(block: () -> Unit) { mainThread.post { block() } }
 
-    private fun matches() = FirebaseFirestore.getInstance().collection(COLLECTION)
+    /** Test matches live in their own test_... collections, so they never mix with real ones. */
+    private fun named(collection: String, code: String) = if (TestMode.isTestCode(code)) "test_$collection" else collection
+
+    private fun matches(code: String) = FirebaseFirestore.getInstance().collection(named(COLLECTION, code))
 
     /** Human-friendly 6-character code (no 0/O/1/I ambiguity) to read aloud or type. */
-    fun generateShareCode(): String {
+    fun generateShareCode(test: Boolean = false): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        if (test) return TestMode.PREFIX + (1..4).map { chars.random() }.joinToString("")
         return (1..6).map { chars.random() }.joinToString("")
     }
 
@@ -87,7 +92,7 @@ object CloudSync {
     suspend fun pushSnapshot(shareCode: String, snapshot: BackupSnapshot, deviceId: String): PushResult {
         val match = snapshot.matches.firstOrNull() ?: return PushResult.SENT
         val json = BackupSerializer.toJson(snapshot)
-        val roomRef = rooms().document(shareCode)
+        val roomRef = rooms(shareCode).document(shareCode)
         val result = FirebaseFirestore.getInstance().runTransaction { t ->
             val room = t.get(roomRef)
             val liveCreatedAt = room.getLong(FIELD_LIVE_CREATED_AT) ?: 0L
@@ -98,7 +103,7 @@ object CloudSync {
                     room.getLong(FIELD_SCORER_MATCH) == match.createdAt -> PushResult.NOT_SCORER.name
                 else -> {
                     t.set(
-                        matches().document(shareCode),
+                        matches(shareCode).document(shareCode),
                         mapOf(
                             FIELD_PAYLOAD to json,
                             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
@@ -144,7 +149,7 @@ object CloudSync {
     ): BackupSnapshot? {
         // Problems are returned, not thrown: Firestore wraps exceptions thrown inside.
         val outcome = FirebaseFirestore.getInstance().runTransaction { t ->
-            val payload = t.get(matches().document(code)).getString(FIELD_PAYLOAD)
+            val payload = t.get(matches(code).document(code)).getString(FIELD_PAYLOAD)
             val live = payload?.let { BackupSerializer.fromJson(it).matches.firstOrNull() }
             val createdAt = live?.createdAt ?: expectedCreatedAt
             when {
@@ -154,7 +159,7 @@ object CloudSync {
                 live?.isCompleted == true -> "!This match has already finished."
                 else -> {
                     t.set(
-                        rooms().document(code),
+                        rooms(code).document(code),
                         mapOf(
                             FIELD_SCORER_DEVICE to deviceId,
                             FIELD_SCORER_NAME to scorerName,
@@ -173,7 +178,7 @@ object CloudSync {
 
     /** Streams who may score (and which phones are in the shared match) for [code]. */
     fun listenRoom(code: String, onChange: (RoomInfo?) -> Unit): ListenerRegistration =
-        rooms().document(code).addSnapshotListener { snap, error ->
+        rooms(code).document(code).addSnapshotListener { snap, error ->
             if (error != null || snap == null) return@addSnapshotListener
             onChange(if (snap.exists()) snap.toRoomInfo(code) else null)
         }
@@ -187,13 +192,14 @@ object CloudSync {
     private const val LIVE_COLLECTION = "live_scores"
 
     /** Live-list document id for a match that is NOT in a Room (so it has no share code). */
-    fun localLiveCode(deviceId: String, matchId: Long): String = "L${deviceId.filter { it.isLetterOrDigit() }.take(8)}_$matchId"
+    fun localLiveCode(deviceId: String, matchId: Long, test: Boolean = false): String =
+        (if (test) TestMode.PREFIX else "") + "L${deviceId.filter { it.isLetterOrDigit() }.take(8)}_$matchId"
 
     /** Removes a local match's Live Match entry (summary + snapshot). Best-effort. */
     suspend fun deleteLiveSummary(code: String) {
-        runCatching { FirebaseFirestore.getInstance().collection(LIVE_COLLECTION).document(code).delete().await() }
-        runCatching { matches().document(code).delete().await() }
-        runCatching { rooms().document(code).delete().await() }
+        runCatching { FirebaseFirestore.getInstance().collection(named(LIVE_COLLECTION, code)).document(code).delete().await() }
+        runCatching { matches(code).document(code).delete().await() }
+        runCatching { rooms(code).document(code).delete().await() }
     }
 
     /** Read-only stream of a live match's full snapshot, for the Live Match detail screen.
@@ -203,7 +209,7 @@ object CloudSync {
         onUpdate: (BackupSnapshot) -> Unit,
         onError: (String) -> Unit
     ): ListenerRegistration {
-        return matches().document(code).addSnapshotListener(readerThread) { snap, error ->
+        return matches(code).document(code).addSnapshotListener(readerThread) { snap, error ->
             if (error != null) { onMain { onError(error.message ?: "Couldn't load match") }; return@addSnapshotListener }
             if (snap == null || !snap.exists()) { onMain { onError("This match is no longer live.") }; return@addSnapshotListener }
             val payload = snap.getString(FIELD_PAYLOAD) ?: run { onMain { onError("Scorecard not available yet.") }; return@addSnapshotListener }
@@ -283,7 +289,7 @@ object CloudSync {
             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
             FIELD_UPDATED_BY to deviceId
         )
-        FirebaseFirestore.getInstance().collection(LIVE_COLLECTION).document(code).set(data).await()
+        FirebaseFirestore.getInstance().collection(named(LIVE_COLLECTION, code)).document(code).set(data).await()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -324,9 +330,11 @@ object CloudSync {
      */
     fun listenLiveMatches(
         onUpdate: (List<LiveMatchSummary>) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        /** The test matches instead of the real ones (Admins only see these). */
+        test: Boolean = false
     ): ListenerRegistration {
-        return FirebaseFirestore.getInstance().collection(LIVE_COLLECTION)
+        return FirebaseFirestore.getInstance().collection(if (test) "test_$LIVE_COLLECTION" else LIVE_COLLECTION)
             .addSnapshotListener { snap, error ->
                 if (error != null) { onError(error.message ?: "Couldn't load live matches"); return@addSnapshotListener }
                 if (snap == null) return@addSnapshotListener
@@ -341,7 +349,7 @@ object CloudSync {
 
     /** One-off fetch, used when a device first joins a shared match by code. */
     suspend fun fetchSnapshot(shareCode: String): BackupSnapshot? {
-        val doc = matches().document(shareCode).get().await()
+        val doc = matches(shareCode).document(shareCode).get().await()
         if (!doc.exists()) return null
         val payload = doc.getString(FIELD_PAYLOAD) ?: return null
         return withContext(Dispatchers.Default) { BackupSerializer.fromJson(payload) }
@@ -357,7 +365,7 @@ object CloudSync {
         deviceId: String,
         onRemoteSnapshot: (BackupSnapshot) -> Unit
     ): ListenerRegistration {
-        return matches().document(shareCode).addSnapshotListener(readerThread) { snap, error ->
+        return matches(shareCode).document(shareCode).addSnapshotListener(readerThread) { snap, error ->
             if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
             if (snap.metadata.hasPendingWrites()) return@addSnapshotListener // our own optimistic write
             if (snap.getString(FIELD_UPDATED_BY) == deviceId) return@addSnapshotListener
@@ -379,7 +387,7 @@ object CloudSync {
     private const val FIELD_SLOT_DEVICE_SUFFIX = "DeviceId"
     private const val FIELD_SLOT_TEAM_SUFFIX = "Team"
 
-    private fun rooms() = FirebaseFirestore.getInstance().collection(ROOMS_COLLECTION)
+    private fun rooms(code: String) = FirebaseFirestore.getInstance().collection(named(ROOMS_COLLECTION, code))
 
     /** Snapshot of one room's membership/config. [slotsFilled] tells the UI whether the room
      *  is full (req: "only 2 device should be able to join the room"). */
@@ -419,9 +427,9 @@ object CloudSync {
     )
 
     /** Creates a brand-new room and claims slot 1 for [deviceId] (the creating device). */
-    suspend fun createRoom(deviceId: String): String {
-        val code = generateShareCode()
-        rooms().document(code).set(
+    suspend fun createRoom(deviceId: String, test: Boolean = false): String {
+        val code = generateShareCode(test)
+        rooms(code).document(code).set(
             mapOf(
                 "slot1DeviceId" to deviceId,
                 "slot2DeviceId" to null,
@@ -443,7 +451,7 @@ object CloudSync {
      * and so can't tap Exit itself. The replaced phone becomes view-only if it comes back.
      */
     suspend fun joinRoom(code: String, deviceId: String, replaceSlot: Int? = null): JoinRoomResult {
-        val docRef = rooms().document(code)
+        val docRef = rooms(code).document(code)
         val snap = docRef.get().await()
         if (!snap.exists()) return JoinRoomResult.NotFound
 
@@ -476,7 +484,7 @@ object CloudSync {
      *  for (see [setSlotTeams]). Returns null if the room doesn't exist (or was never a room —
      *  e.g. a code typo). */
     suspend fun fetchRoom(code: String): RoomInfo? {
-        val snap = rooms().document(code).get().await()
+        val snap = rooms(code).document(code).get().await()
         if (!snap.exists()) return null
         return snap.toRoomInfo(code)
     }
@@ -490,7 +498,7 @@ object CloudSync {
      */
     suspend fun setSlotTeams(code: String, mySlot: Int, myTeam: String, otherTeam: String) {
         val otherSlot = if (mySlot == 1) 2 else 1
-        rooms().document(code).set(
+        rooms(code).document(code).set(
             mapOf(
                 "$FIELD_SLOT_DEVICE_PREFIX$mySlot$FIELD_SLOT_TEAM_SUFFIX" to myTeam,
                 "$FIELD_SLOT_DEVICE_PREFIX$otherSlot$FIELD_SLOT_TEAM_SUFFIX" to otherTeam,
@@ -507,10 +515,10 @@ object CloudSync {
      *  room. */
     suspend fun exitRoom(code: String, deviceId: String, slot: Int) {
         // If this phone was replaced meanwhile, the slot belongs to the new phone: leave it.
-        val holder = rooms().document(code).get().await()
+        val holder = rooms(code).document(code).get().await()
             .getString("$FIELD_SLOT_DEVICE_PREFIX$slot$FIELD_SLOT_DEVICE_SUFFIX")
         if (holder != null && holder != deviceId) return
-        rooms().document(code).set(
+        rooms(code).document(code).set(
             mapOf(
                 "$FIELD_SLOT_DEVICE_PREFIX$slot$FIELD_SLOT_DEVICE_SUFFIX" to null,
                 FIELD_UPDATED_AT to FieldValue.serverTimestamp()
@@ -526,8 +534,8 @@ object CloudSync {
      *  Best-effort on each half independently — a room doc that was already gone (or a room
      *  that never started a match, so it has no live-match mirror) is not an error. */
     suspend fun deleteRoom(code: String) {
-        runCatching { rooms().document(code).delete().await() }
-        runCatching { matches().document(code).delete().await() }
-        runCatching { FirebaseFirestore.getInstance().collection(LIVE_COLLECTION).document(code).delete().await() }
+        runCatching { rooms(code).document(code).delete().await() }
+        runCatching { matches(code).document(code).delete().await() }
+        runCatching { FirebaseFirestore.getInstance().collection(named(LIVE_COLLECTION, code)).document(code).delete().await() }
     }
 }

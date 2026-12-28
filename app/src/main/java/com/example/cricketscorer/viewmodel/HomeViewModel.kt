@@ -1,5 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.data.isTest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
 import com.example.cricketscorer.stats.MatchCards
@@ -332,7 +333,8 @@ class HomeViewModel(
 
         // Work out the team-cloud keys BEFORE the rows disappear.
         val toDelete = _matches.value.filter { it.matchId in idsToDelete }
-        val keys = toDelete.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+        // A test match was never published, so there is nothing to remove from the real lists.
+        val keys = toDelete.filter { !it.isTest }.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
 
         viewModelScope.launch {
             repository.deleteMatches(idsToDelete)

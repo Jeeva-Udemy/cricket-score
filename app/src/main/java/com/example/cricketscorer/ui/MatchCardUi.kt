@@ -1,5 +1,6 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.isTest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,6 +79,7 @@ internal fun MatchSummaryCard(
                 )
                 card.playerOfTheMatch?.let { QuietText("Player of the match: ${it.playerName}, ${formatAward(it)}") }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (match.isTest) TestTag()
                     if (showKind && !match.shareCode.isNullOrBlank()) Tag("Shared")
                     QuietText("$info  •  ${match.totalOvers} overs")
                 }

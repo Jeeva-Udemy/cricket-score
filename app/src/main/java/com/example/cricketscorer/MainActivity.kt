@@ -1,5 +1,6 @@
 package com.example.cricketscorer
 
+import com.example.cricketscorer.data.TestMode
 import com.example.cricketscorer.ui.theme.WicktTheme
 import com.example.cricketscorer.ui.theme.ThemeStore
 import com.example.cricketscorer.ui.BackupScreen
@@ -190,7 +191,7 @@ fun CricketNavHost(
             val liveViewModel: LiveMatchesViewModel = viewModel(factory = factory)
             val live by liveViewModel.state.collectAsState()
             DisposableEffect(Unit) {
-                liveViewModel.start()
+                liveViewModel.start(TestMode.isAdmin(appContext))
                 onDispose { liveViewModel.stop() }
             }
             HomeScreen(

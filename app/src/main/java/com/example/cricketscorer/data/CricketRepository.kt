@@ -142,10 +142,15 @@ class CricketRepository(private val dao: CricketDao) {
     suspend fun getFullBackupSnapshot(scope: BackupDataScope = BackupDataScope.BOTH): BackupSnapshot {
         val includeMatch = scope != BackupDataScope.SQUAD
         val includeSquad = scope != BackupDataScope.MATCH
+        // Test matches never count and never leave this phone (see TestMode).
+        val allMatches = if (includeMatch) dao.getAllMatches() else emptyList()
+        val testMatches = allMatches.filter { it.isTest }.map { it.matchId }.toSet()
+        val allInnings = if (includeMatch) dao.getAllInnings() else emptyList()
+        val testInnings = allInnings.filter { it.matchId in testMatches }.map { it.inningsId }.toSet()
         return BackupSnapshot(
-            matches = if (includeMatch) dao.getAllMatches() else emptyList(),
-            innings = if (includeMatch) dao.getAllInnings() else emptyList(),
-            ballEvents = if (includeMatch) dao.getAllBallEvents() else emptyList(),
+            matches = allMatches.filter { it.matchId !in testMatches },
+            innings = allInnings.filter { it.inningsId !in testInnings },
+            ballEvents = if (includeMatch) dao.getAllBallEvents().filter { it.inningsId !in testInnings } else emptyList(),
             squads = if (includeSquad) dao.getAllSquads() else emptyList(),
             players = if (includeSquad) dao.getAllPlayers() else emptyList(),
             // Player merges only affect match stats, so they travel with the match category.
@@ -159,7 +164,7 @@ class CricketRepository(private val dao: CricketDao) {
      * matches" in Match History sends to a teammate.
      */
     suspend fun getSnapshotForMatches(matchIds: Collection<Long>): BackupSnapshot {
-        val parts = matchIds.map { getSnapshotForMatch(it) }
+        val parts = matchIds.map { getSnapshotForMatch(it) }.filter { p -> p.matches.none { it.isTest } }
         return BackupSnapshot(
             matches = parts.flatMap { it.matches },
             innings = parts.flatMap { it.innings },

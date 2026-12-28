@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.isTest
+import com.example.cricketscorer.data.TestMode
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,7 +76,7 @@ fun RoomDetailScreen(
             IconButton(onClick = { askDelete = true }, enabled = selected.isNotEmpty()) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
             }
-        } else ScreenBar("Shared match $roomCode", onBack = onNavigateBack, subtitle = phones?.let { "$it of 2 phones connected" }, actions = {
+        } else ScreenBar("Shared match $roomCode", onBack = onNavigateBack, subtitle = listOfNotNull("Test".takeIf { TestMode.isTestCode(roomCode) }, phones?.let { "$it of 2 phones connected" }).joinToString("  •  ").ifBlank { null }, actions = {
             MoreMenu(buildList {
                 if (matches.isNotEmpty()) add(MenuAction("Select matches to delete") { selectMode = true })
                 if (active) add(MenuAction("Exit shared match", danger = true) { askExit = true })
@@ -141,7 +143,7 @@ fun RoomDetailScreen(
     completing?.let { m ->
         ConfirmDialog(
             "Complete this match?",
-            "${m.teamAName} vs ${m.teamBName} ends now with the score as it stands. The result counts in the stats and on the web page. You can undo this.",
+            "${m.teamAName} vs ${m.teamBName} ends now with the score as it stands. " + (if (m.isTest) "" else "The result counts in the stats and on the web page. ") + "You can undo this.",
             confirm = "Complete match", onDismiss = { completing = null }, onConfirm = { viewModel.completeRoomMatch(m.matchId); completing = null }
         )
     }

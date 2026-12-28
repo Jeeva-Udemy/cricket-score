@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import kotlinx.coroutines.delay
+import com.example.cricketscorer.data.isTest
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.BorderStroke
@@ -97,7 +99,23 @@ fun ScoringScreen(
         playersAsked = true
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // ---- Fifties, hat-tricks, fours, sixes, wickets ----
+    val allBalls = remember(state.allBallEvents, state.allInnings) {
+        if (state.allInnings.all { it.inningsId in state.allBallEvents }) state.allInnings.flatMap { state.allBallEvents[it.inningsId].orEmpty() } else null
+    }
+    val celebration = rememberCelebration(match.matchId, allBalls)
+    // The questions below wait a moment, so they don't cover a big celebration.
+    val mustAsk = state.showOpeningPlayersPrompt || state.needsBowlerForNewOver
+    var mayAsk by remember(mustAsk) { mutableStateOf(false) }
+    LaunchedEffect(mustAsk) {
+        if (mustAsk) {
+            delay(200)
+            mayAsk = true
+        }
+    }
+    val askNow = mayAsk && celebration?.moment?.big != true
+
+    Box(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize()) {
         ScreenBar(
             title = "${match.teamAName} vs ${match.teamBName}",
             onBack = onNavigateBack,
@@ -106,7 +124,7 @@ fun ScoringScreen(
                 !state.canEditScore -> "View only: ${state.otherScorerName} is scoring"
                 state.isSharedMatch -> "You're scoring" + (state.myTeam?.let { " for $it" } ?: "")
                 else -> "You're scoring"
-            },
+            }.let { if (match.isTest) "TEST MATCH  •  $it" else it },
             subtitleColor = if (scoringHere) MaterialTheme.cricket.good else MaterialTheme.colorScheme.onSurfaceVariant,
             actions = {
                 if (match.shareCode != null) IconButton(onClick = { popup = ScoringPopup.QR }) {
@@ -120,26 +138,28 @@ fun ScoringScreen(
                 })
             }
         )
-        SegmentTabs(listOf("Score", "Scorecard", "Overs"), state.selectedSubTab, { viewModel.selectSubTab(it) })
+        SegmentTabs(listOf("Score", "Scorecard", "Overs", "Photos"), state.selectedSubTab, { viewModel.selectSubTab(it) })
 
-        // Swipe left / right between the three tabs; pull down to refresh.
-        SwipeTabs(selected = state.selectedSubTab, count = 3, onSelect = { viewModel.selectSubTab(it) }) { tab ->
+        // Swipe left / right between the tabs; pull down to refresh.
+        SwipeTabs(selected = state.selectedSubTab, count = 4, onSelect = { viewModel.selectSubTab(it) }) { tab ->
             RefreshBox(refreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
                 Column(Modifier.fillMaxSize()) {
-                    if (tab != 0) InningsSwitch(state) { viewModel.selectInningsTab(it) }
+                    if (tab == 1 || tab == 2) InningsSwitch(state) { viewModel.selectInningsTab(it) }
                     when (tab) {
                         0 -> ScoreTab(viewModel, state, onOpen = { popup = it }, onShare = { onOpenDashboard(match.matchId) })
                         1 -> ScorecardView(rememberScorecard(innings, state.selectedInningsBallEvents))
-                        else -> OversView(rememberScorecard(innings, state.selectedInningsBallEvents))
+                        2 -> OversView(rememberScorecard(innings, state.selectedInningsBallEvents))
+                        else -> MatchPhotosTab(match)
                     }
                 }
             }
         }
     }
+    CelebrationOverlay(celebration) }
 
     // ---- Questions that must be answered before the next ball ----
     val askPlayers = popup == ScoringPopup.PLAYERS
-    if (state.showOpeningPlayersPrompt && playersAsked && !askPlayers) {
+    if (askNow && state.showOpeningPlayersPrompt && playersAsked && !askPlayers) {
         OpeningPlayersDialog(
             battingTeam = innings.battingTeam,
             bowlingTeam = innings.bowlingTeam,
@@ -148,7 +168,7 @@ fun ScoringScreen(
             onLeave = onNavigateBack,
             onConfirm = { striker, nonStriker, bowler -> viewModel.confirmOpeningPlayers(striker, nonStriker, bowler) }
         )
-    } else if (state.needsBowlerForNewOver && state.isCurrentInningsLive && state.canEditScore && !askPlayers) {
+    } else if (askNow && state.needsBowlerForNewOver && state.isCurrentInningsLive && state.canEditScore && !askPlayers) {
         // Only the phone that is scoring is asked, once per over.
         // Closing it leaves the match; it asks again when the match is opened.
         BowlerDialog(state, mandatory = true, onDismiss = onNavigateBack, onUndo = { viewModel.undoLastBall() }) { viewModel.updateBowlerName(it) }

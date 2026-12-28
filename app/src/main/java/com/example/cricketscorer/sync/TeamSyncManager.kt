@@ -1,5 +1,6 @@
 package com.example.cricketscorer.sync
 
+import com.example.cricketscorer.data.isTest
 import android.content.Context
 import com.example.cricketscorer.data.BackupDataScope
 import com.example.cricketscorer.data.BackupSnapshot
@@ -128,6 +129,7 @@ class TeamSyncManager(
             archiveLock.withLock {
                 val snapshot = repository.getSnapshotForMatch(matchId)
                 val match = snapshot.matches.firstOrNull() ?: return
+                if (match.isTest) return
                 val now = System.currentTimeMillis()
                 if (!match.isCompleted && now - (lastArchived[matchId] ?: 0L) < ARCHIVE_EVERY_MS) return
                 archiveLocked(match, snapshot.innings.sortedBy { it.inningsNumber }, snapshot.ballEvents.size)
@@ -294,6 +296,7 @@ class TeamSyncManager(
             publishLock.withLock {
                 val snapshot = repository.getSnapshotForMatch(matchId)
                 val match = snapshot.matches.firstOrNull() ?: return
+                if (match.isTest) return
                 // 2nd-innings fix (web History / Dashboard): in a Room the 2nd innings is scored
                 // on the OTHER phone (the batting side's), which is often a plain "User" phone
                 // that never published — so team_matches kept the 1st-innings-only copy, and

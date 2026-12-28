@@ -82,7 +82,7 @@ fun MatchSetupScreen(
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenBar("New match", onBack = back, subtitle = viewModel.activeRoomCode?.let { "Shared match $it" })
+        ScreenBar(if (viewModel.isTest) "New test match" else "New match", onBack = back, subtitle = viewModel.activeRoomCode?.let { "Shared match $it" })
         Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StepTitles.indices.forEach { i ->
                 Box(
@@ -102,6 +102,7 @@ fun MatchSetupScreen(
                     Text("vs", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     TeamPickField("Team B", teamB, teams.filter { it.teamName != teamA }, { viewModel.selectSquadForTeamB(it) }, { viewModel.typeTeamName(false, it) })
                     if (teams.isEmpty()) QuietText("Save a team under Teams, and its players can be picked in every match.")
+                    if (viewModel.canTest) TestChoice(viewModel.testChosen) { viewModel.testChosen = it }
                 }
                 1 -> {
                     Text("Overs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

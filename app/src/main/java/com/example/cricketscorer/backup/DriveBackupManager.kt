@@ -37,9 +37,16 @@ class DriveBackupManager(private val appContext: Context) {
     fun getSignInClient(): GoogleSignInClient {
         val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
-            .requestScopes(Scope(DriveScopes.DRIVE_APPDATA))
+            .requestScopes(Scope(DriveScopes.DRIVE_APPDATA), *photoScope())
             .build()
         return GoogleSignIn.getClient(appContext, options)
+    }
+
+    /** Signing in for backups again must not take away the permission for match photos. */
+    private fun photoScope(): Array<Scope> {
+        val photos = Scope(DriveScopes.DRIVE_FILE)
+        val granted = GoogleSignIn.getLastSignedInAccount(appContext)?.let { GoogleSignIn.hasPermissions(it, photos) } == true
+        return if (granted) arrayOf(photos) else emptyArray()
     }
 
     fun getSignInIntent(): Intent = getSignInClient().signInIntent

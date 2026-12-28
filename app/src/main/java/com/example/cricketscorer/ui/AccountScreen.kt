@@ -57,6 +57,8 @@ fun AccountScreen(
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val myProfile = rememberMyProfile()
+    var showPhoto by remember { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
     var adminLogin by rememberSaveable { mutableStateOf(false) }
@@ -75,7 +77,8 @@ fun AccountScreen(
         ) {
             WicktCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Initials(state.profile.name.ifBlank { "?" }, 64)
+                    val hasPhoto = !myProfile?.thumbnail.isNullOrBlank()
+                    PlayerPhoto(myProfile?.thumbnail, state.profile.name.ifBlank { "?" }, 64.dp, onClick = { if (hasPhoto) showPhoto = true else onOpenPlayerProfiles() })
                     Column(Modifier.weight(1f)) {
                         Text(state.profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         QuietText(state.profile.mobile.ifBlank { "Mobile number not set" })
@@ -110,6 +113,7 @@ fun AccountScreen(
         viewModel.saveProfile(n, m, e)
         editing = false
     }
+    myProfile?.let { if (showPhoto) ProfilePhotoDialog(it) { showPhoto = false } }
     if (adminLogin) AdminLoginDialog(onLogin = { u, p -> if (viewModel.adminLogin(u, p)) adminLogin = false }, onDismiss = { adminLogin = false })
     if (confirmLogout) ConfirmDialog(
         "Log out?", "You need your name, mobile number and email to log in again. The matches and teams on this phone stay here.",

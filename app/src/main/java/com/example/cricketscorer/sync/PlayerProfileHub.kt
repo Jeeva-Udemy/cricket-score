@@ -34,6 +34,29 @@ object PlayerProfileHub {
             if (snap != null) onUpdate(snap.documents.mapNotNull { it.toProfile() })
         }
 
+    /**
+     * Follows the profile of the person using this phone: the one with their login number, else the
+     * only one with exactly their name that belongs to no other number.
+     */
+    fun listenMine(mobile: String, name: String, onUpdate: (PlayerProfile?) -> Unit): ListenerRegistration {
+        var byMobile: PlayerProfile? = null
+        var byName: PlayerProfile? = null
+        val listeners = mutableListOf<ListenerRegistration>()
+        if (mobile.isNotBlank()) listeners += profiles().whereEqualTo("ownerMobile", mobile).addSnapshotListener { snap, _ ->
+            if (snap != null) {
+                byMobile = snap.documents.mapNotNull { it.toProfile() }.maxByOrNull { it.updatedAtMs }
+                onUpdate(byMobile ?: byName)
+            }
+        }
+        if (name.isNotBlank()) listeners += profiles().whereEqualTo("name", name).addSnapshotListener { snap, _ ->
+            if (snap != null) {
+                byName = snap.documents.mapNotNull { it.toProfile() }.singleOrNull()?.takeIf { it.ownerMobile.isBlank() }
+                onUpdate(byMobile ?: byName)
+            }
+        }
+        return ListenerRegistration { listeners.forEach { it.remove() } }
+    }
+
     suspend fun save(profile: PlayerProfile, photo: PhotoChange) {
         val id = profile.id.ifBlank { profiles().document().id }
         val thumbnail = when (photo) {

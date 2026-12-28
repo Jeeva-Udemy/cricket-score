@@ -1,5 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.data.isTest
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -543,6 +544,11 @@ class ScoringViewModel(
         _uiState.value = _uiState.value.copy(recentPlayerNames = RecentPlayersStore.getAll(appContext))
     }
 
+    /** Names typed in a test match are not offered in real ones. */
+    private fun rememberNames(names: List<String>) {
+        if (_uiState.value.match?.isTest != true) RecentPlayersStore.addNames(appContext, names)
+    }
+
     /** Where this match is mirrored live — see [MatchEntity.liveCode]. */
     private fun liveCodeOf(match: MatchEntity): String =
         match.shareCode ?: match.liveCode ?: CloudSync.localLiveCode(deviceId, match.matchId)
@@ -756,14 +762,14 @@ class ScoringViewModel(
     suspend fun shouldAskPlayers(): Boolean {
         val s = _uiState.value
         val match = s.match ?: return false
-        if (!s.canEditScore || match.isCompleted || match.currentInningsNumber != 1) return false
+        if (match.isTest || !s.canEditScore || match.isCompleted || match.currentInningsNumber != 1) return false
         if (repository.getSnapshotForMatch(match.matchId).ballEvents.isNotEmpty() || !askedPlayers.add(match.matchId)) return false
         return MatchPlayersHub.cached()[TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName)] == null
     }
 
     /** The scorer, and any Admin / Manager, may say who played. */
-    fun canEditPlayers(): Boolean = _uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
-        UserProfileStore.cachedRole(appContext)?.canPublish == true
+    fun canEditPlayers(): Boolean = _uiState.value.match?.isTest != true && (_uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
+        UserProfileStore.cachedRole(appContext)?.canPublish == true)
 
     // ---- Rooms ----
 
@@ -914,7 +920,7 @@ class ScoringViewModel(
     fun updateBatsmanNames(strikerName: String, nonStrikerName: String) {
         // req #1: remember whatever was typed here (a no-op for names already in the store)
         // so it's offered as a dropdown suggestion everywhere from now on.
-        RecentPlayersStore.addNames(appContext, listOf(strikerName, nonStrikerName))
+        rememberNames(listOf(strikerName, nonStrikerName))
         refreshRecentPlayerNames()
         viewModelScope.launch {
             val liveInn = fetchLiveInnings() ?: return@launch
@@ -945,7 +951,7 @@ class ScoringViewModel(
         _uiState.value.match?.let { MatchCards.load(repository, it).playerOfTheMatch }
 
     fun updateBowlerName(bowlerName: String) {
-        RecentPlayersStore.addName(appContext, bowlerName)
+        rememberNames(listOf(bowlerName))
         refreshRecentPlayerNames()
         viewModelScope.launch {
             val liveInn = fetchLiveInnings() ?: return@launch
@@ -962,7 +968,7 @@ class ScoringViewModel(
      * the one-time prompt flag.
      */
     fun confirmOpeningPlayers(strikerName: String, nonStrikerName: String, bowlerName: String) {
-        RecentPlayersStore.addNames(appContext, listOf(strikerName, nonStrikerName, bowlerName))
+        rememberNames(listOf(strikerName, nonStrikerName, bowlerName))
         refreshRecentPlayerNames()
         viewModelScope.launch {
             val liveInn = fetchLiveInnings() ?: return@launch
@@ -1039,7 +1045,7 @@ class ScoringViewModel(
         fielderName: String = "",
         fielder2Name: String = ""
     ) {
-        RecentPlayersStore.addNames(appContext, listOf(newBatsmanName, fielderName, fielder2Name))
+        rememberNames(listOf(newBatsmanName, fielderName, fielder2Name))
         refreshRecentPlayerNames()
         // Only a run-out can dismiss the non-striker; every other mode is always the striker.
         val end = if (wicketType == WicketType.RUN_OUT) dismissedEnd else DismissedEnd.STRIKER

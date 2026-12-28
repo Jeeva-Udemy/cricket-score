@@ -46,6 +46,25 @@ service cloud.firestore {
     match /live_scores/{roomCode} {
       allow read, write: if true;
     }
+    // Photos of a match: only which Google Drive file belongs to which match. The pictures are in
+    // the Drive of whoever added them.
+    match /match_photos/{id} {
+      allow read, write: if true;
+    }
+    // Test matches (Admins): the same as liveMatches, rooms, live_scores and match_photos, but
+    // apart from them, so nothing entered while testing reaches the real matches.
+    match /test_liveMatches/{code} {
+      allow read, write: if true;
+    }
+    match /test_rooms/{code} {
+      allow read, write: if true;
+    }
+    match /test_live_scores/{code} {
+      allow read, write: if true;
+    }
+    match /test_match_photos/{id} {
+      allow read, write: if true;
+    }
     // App updates: phones may only ADD their email to the tester queue (never read the list);
     // the CI build (service account, bypasses rules) reads it and writes app_release.
     match /tester_requests/{email} {

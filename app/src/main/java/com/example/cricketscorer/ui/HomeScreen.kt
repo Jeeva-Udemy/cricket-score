@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.isTest
+import com.example.cricketscorer.data.TestMode
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -76,6 +78,7 @@ fun HomeScreen(
     val syncMessage by viewModel.teamSyncMessage.collectAsState()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val myProfile = rememberMyProfile()
     val myName = remember { UserProfileStore.get(context).name }
 
     LaunchedEffect(Unit) { viewModel.syncOnHome() }
@@ -111,7 +114,7 @@ fun HomeScreen(
                         Box(
                             Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onOpenAccount).padding(4.dp)
                                 .semantics { contentDescription = "My account" }
-                        ) { Initials(myName.ifBlank { "?" }, 42) }
+                        ) { PlayerPhoto(myProfile?.thumbnail, myName.ifBlank { "?" }, 42.dp) }
                     }
                 }
                 update?.let { release ->
@@ -139,6 +142,7 @@ fun HomeScreen(
                     WicktCard(onClick = { onOpenLive(m.code) }, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             LiveTag()
+                            if (TestMode.isTestCode(m.code)) TestTag()
                             Text("${m.teamA} vs ${m.teamB}", Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             m.innings.lastOrNull()?.let { Text("${it.runs}/${it.wickets}", style = MaterialTheme.typography.headlineSmall) }
                         }
@@ -184,7 +188,7 @@ private fun CurrentMatch(viewModel: HomeViewModel, match: MatchEntity, onOpen: (
     val quiet = MaterialTheme.cricket.onBoardQuiet
     ScoreBoard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (here) "In progress on this phone" else "In progress", color = quiet, style = MaterialTheme.typography.labelMedium)
+            Text((if (match.isTest) "TEST MATCH, " else "") + (if (here) "in progress on this phone" else "in progress").let { if (match.isTest) it else it.replaceFirstChar(Char::uppercase) }, color = quiet, style = MaterialTheme.typography.labelMedium)
             Text("${match.totalOvers} overs", color = quiet, style = MaterialTheme.typography.labelMedium)
         }
         if (innings.isEmpty()) Text("${match.teamAName} vs ${match.teamBName}", style = MaterialTheme.typography.titleLarge)

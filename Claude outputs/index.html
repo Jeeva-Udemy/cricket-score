@@ -173,6 +173,33 @@ a.btn.go{background:var(--acc);color:#fff;border-color:var(--acc)}
 .over .bl span:last-child{min-width:0;overflow-wrap:anywhere}
 .steps{margin:0;padding-left:20px;display:grid;gap:6px}
 
+/* test matches (admin only) */
+.test{background:var(--amber);color:#2a1f00;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
+
+/* photos */
+.phs{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
+.ph{all:unset;cursor:pointer;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--line);display:grid;place-items:center;color:var(--mut);font-size:12px;text-align:center}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#pv{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border-radius:0;background:#000;color:#fff;overflow:hidden}
+#pv img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#pv .bar2{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 14px;background:linear-gradient(rgba(0,0,0,.65),transparent)}
+#pv .bar2 div{flex:1;min-width:0;overflow-wrap:anywhere}#pv .bar2 small{opacity:.85}
+#pv .x{background:rgba(0,0,0,.45);color:#fff;border-color:rgba(255,255,255,.4)}
+#pv .go2{position:absolute;top:50%;z-index:2;transform:translateY(-50%)}#pvP{left:10px}#pvN{right:10px}
+
+/* celebrations: drawn over the page, never in the way of a tap */
+#cel{position:fixed;inset:0;z-index:20;pointer-events:none;display:grid;place-items:center;overflow:hidden}
+#cel .pop{grid-area:1/1;background:var(--k);color:var(--kt);border-radius:24px;padding:12px 28px;margin:24px;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.35);animation:cpop 1s both}
+#cel .pop b{display:block;font:700 48px/1.05 var(--disp)}
+#cel .pop span{font-weight:700}
+#cel.big .pop{padding:20px 34px;animation-duration:2.6s;animation-name:cpopb}
+#cel.big .pop b{font-size:64px}
+#cel i{position:absolute;top:-24px;width:12px;height:6px;animation:cfall linear both}
+@keyframes cpop{0%{transform:scale(.6);opacity:0}16%{transform:scale(1.12);opacity:1}28%{transform:none}78%{opacity:1}100%{opacity:0}}
+@keyframes cpopb{0%{transform:scale(.6);opacity:0}6%{transform:scale(1.12);opacity:1}11%{transform:none}92%{opacity:1}100%{opacity:0}}
+@keyframes cfall{to{transform:translate(var(--dx),108vh) rotate(var(--rt))}}
+
 /* dialog */
 dialog{border:0;border-radius:var(--r);padding:0;width:min(780px,96vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
 dialog[open]{animation:up .22s ease-out}
@@ -187,7 +214,9 @@ dialog::backdrop{background:rgba(8,10,40,.6)}
 
 @media(prefers-reduced-motion:reduce){
 .livedot:before,nav .pip,.sk,.board.flash,dialog[open]{animation:none}
-.board{transition:none}.board:hover{transform:none}}
+.board{transition:none}.board:hover{transform:none}
+#cel i{display:none}#cel .pop{animation-name:cfade!important}}
+@keyframes cfade{0%,100%{opacity:0}15%,85%{opacity:1}}
 
 @media(min-width:900px){
 body{grid-template-columns:220px 1fr;padding-bottom:0}
@@ -224,10 +253,13 @@ main{padding:28px 32px}}
 <section id="match"><button class="btn back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button><div id="mHead"></div><div class="tabs" id="mInn" role="tablist" aria-label="Innings"></div><div class="tabs" id="mTab" role="tablist" aria-label="Details"></div><div id="mBody"></div></section>
 </main>
 <dialog id="dlg"><div class="dh"><h2 id="dT">Match</h2><button class="x" id="dX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="db" id="dB"></div></dialog>
+<dialog id="pv" aria-label="Photo"><div class="bar2"><button class="x" id="pvX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="pvT"></div></div>
+<img id="pvI" alt="" referrerpolicy="no-referrer"><button class="x go2" id="pvP" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="x go2" id="pvN" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></dialog>
+<div id="cel" aria-live="polite" hidden></div>
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getFirestore,collection,doc,onSnapshot,getDocs,getDoc,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,onSnapshot,getDocs,getDoc,setDoc,deleteDoc,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ====== 1. PASTE YOUR WEB API KEY HERE (Firebase console > Project settings > Your apps > Web app) ====== */
 const CONFIG={apiKey:"AIzaSyDYemXTio9FnykZWHl27tKVTi7qAMf3wBk",authDomain:"cricketscorer-beefb.firebaseapp.com",projectId:"cricketscorer-beefb",appId:"1:44551669335:android:9994862be93d71c2ac4512"};
@@ -257,6 +289,10 @@ const fail=e=>{
   $("#err").innerHTML='<div class="err">Could not load data: '+esc(e.message||e)+'</div>'};
 const skel=()=>'<div class="sk" style="height:70px"></div><div class="sk" style="height:220px"></div><div class="sk" style="height:160px"></div>';
 const LIVE_MS=12*3600*1000;
+/* Test matches (started by an Admin in the app) have a code that starts with TEST and live in their
+   own test_... collections. Only an Admin sees them here, and they never reach History or the stats. */
+const isTestCode=c=>/^TEST/.test(c)&&c.length>=8;
+let testDocs=[],testUnsub=null;
 let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null,loaded=false;
 
 /* ---------- tabs ---------- */
@@ -268,6 +304,7 @@ $$("nav [data-t]").forEach(b=>b.onclick=()=>{if(location.hash==="#"+b.dataset.t)
 function route(){
   const [name,arg]=location.hash.slice(1).split("/");
   if(unsubDetail){unsubDetail();unsubDetail=null}
+  stopPhotos();stopParty();
   const isMatch=(name==="match"||name==="live")&&arg;
   if(isMatch){
     if(!cameFrom)tab=name==="live"?"live":"hist"; /* opened from a shared link */
@@ -370,12 +407,14 @@ const findMatch=k=>matches.find(x=>x.m.createdAt+"|"+key(x.m.teamAName,x.m.teamB
 function openMatch(){
   $("#ttl").textContent="Match";$("#mHead").innerHTML="";$("#mInn").innerHTML="";$("#mTab").innerHTML="";$("#mBody").innerHTML=skel();
   if(view.kind==="live"){
-    const v=view;
-    unsubDetail=onSnapshot(doc(db,"liveMatches",v.arg),s=>{
+    const v=view,test=isTestCode(v.arg);
+    if(test&&!isAdmin){$("#mBody").innerHTML='<div class="empty"><b>This is a test match</b>Only an Admin can see it. Log in under History.</div>';return}
+    const party=celebrations();
+    unsubDetail=onSnapshot(doc(db,test?"test_liveMatches":"liveMatches",v.arg),s=>{
       if(view!==v)return;
       const x=s.exists()&&s.data().payload?fromPayload(JSON.parse(s.data().payload))[0]:null;
       if(!x){$("#mBody").innerHTML='<div class="empty">This match is no longer live. Look for it in History.</div>';return}
-      view.x=x;renderMatch();
+      view.x=x;renderMatch();party(x);
     },fail);
   }else refreshMatch();
 }
@@ -389,9 +428,10 @@ function refreshMatch(){
 const innName=i=>i.isSuperOver?"Super Over: "+i.battingTeam:(i.inningsNumber===1?"1st":"2nd")+" innings: "+i.battingTeam;
 function renderMatch(){
   const {m,inns,balls}=view.x;
+  followPhotos(m);
   $("#ttl").textContent=m.teamAName+" v "+m.teamBName;
   $("#mHead").innerHTML=`<div class="mh">${inns.map(i=>`<div class="row"><span class="tm">${esc(i.battingTeam)}${i.isSuperOver?" (SO)":""}</span><span><span class="num">${i.totalRuns}/${i.wickets}</span> <span class="ov">${i.completedOvers}.${i.ballsThisOver} ov</span></span></div>`).join("")}
-  <div class="rs">${esc(m.resultSummary||(m.isCompleted?"Match completed":"In progress"))}</div>
+  <div class="rs">${view.kind==="live"&&isTestCode(view.arg)?'<span class="test">TEST</span> ':""}${esc(m.resultSummary||(m.isCompleted?"Match completed":"In progress"))}</div>
   <small>${esc(new Date(m.createdAt).toLocaleString())} · ${m.totalOvers} overs · ${esc(m.tossWinnerTeam)} won the toss and chose to ${String(m.tossDecision)==="BAT"?"bat":"bowl"}</small></div>`;
   if(!inns.length){$("#mBody").innerHTML='<div class="empty">Waiting for the first innings to start.</div>';return}
   /* no innings chosen yet: the one being played, else the first */
@@ -400,19 +440,101 @@ function renderMatch(){
     $(el).innerHTML=list.map(([k,l])=>`<button class="btn" role="tab" aria-selected="${k===on}" data-k="${k}">${esc(l)}</button>`).join("");
     $$(el+" button").forEach(b=>b.onclick=()=>pick(b.dataset.k))};
   tabs("#mInn",inns.map(i=>[i.inningsNumber,innName(i)]),inn.inningsNumber,k=>{view.inn=+k;renderMatch()});
-  tabs("#mTab",[["card","Scorecard"],["overs","Overs"],["team","Players"]],view.tab,k=>{view.tab=k;renderMatch()});
-  $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):view.tab==="team"?playersHTML(view.x):oversHTML(inn,balls);
-  $("#mInn").hidden=view.tab==="team"; /* the list is per match, not per innings */
+  const n=photos.length;
+  tabs("#mTab",[["card","Scorecard"],["overs","Overs"],["team","Players"],["photos",n?"Photos ("+n+")":"Photos"]],view.tab,k=>{view.tab=k;renderMatch()});
+  $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):view.tab==="team"?playersHTML(view.x):view.tab==="photos"?photosHTML():oversHTML(inn,balls);
+  $("#mInn").hidden=view.tab==="team"||view.tab==="photos"; /* these are per match, not per innings */
+  $$("#mBody .ph").forEach(b=>b.onclick=()=>openPhoto(+b.dataset.i));
+  $$("#mBody .ph img").forEach(i=>i.onerror=()=>{i.replaceWith("Can't load this photo")});
   if(view.tab==="team")wirePlayers(view.x);
 }
-/* swipe left / right between Scorecard, Overs and Players (not when a wide table is being scrolled) */
+/* swipe left / right between Scorecard, Overs, Players and Photos (not when a wide table is being scrolled) */
 let sx=0,sy=0,sw=false;
 $("#mBody").addEventListener("touchstart",e=>{const t=e.touches[0],sc=e.target.closest(".scroll");sx=t.clientX;sy=t.clientY;sw=!(sc&&sc.scrollWidth>sc.clientWidth+2)},{passive:true});
 $("#mBody").addEventListener("touchend",e=>{
   const t=e.changedTouches[0],dx=t.clientX-sx;
   if(!sw||!view||!view.x||Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(t.clientY-sy))return;
-  const T3=["card","overs","team"],to=T3[T3.indexOf(view.tab)+(dx<0?1:-1)];if(to){view.tab=to;renderMatch()}
+  const T3=["card","overs","team","photos"],to=T3[T3.indexOf(view.tab)+(dx<0?1:-1)];if(to){view.tab=to;renderMatch()}
 },{passive:true});
+
+/* ---------- photos ----------
+   The pictures are in the Google Drive of whoever added them in the app; match_photos only says
+   which Drive file belongs to which match. */
+let photos=[],photoKey=null,photoUnsub=null,photoAt=0;
+const driveUrl=(id,w)=>"https://drive.google.com/thumbnail?id="+encodeURIComponent(id)+"&sz=w"+w;
+function stopPhotos(){if(photoUnsub)photoUnsub();photoUnsub=null;photoKey=null;photos=[];if($("#pv").open)$("#pv").close()}
+function followPhotos(m){
+  const k=appKey(m);if(k===photoKey)return;
+  stopPhotos();photoKey=k;
+  photoUnsub=onSnapshot(query(collection(db,view.kind==="live"&&isTestCode(view.arg)?"test_match_photos":"match_photos"),where("matchKey","==",k)),s=>{
+    if(photoKey!==k)return;
+    const open=$("#pv").open?photos[photoAt]?.id:null;
+    photos=s.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.fileId).sort((a,b)=>(a.addedAt||0)-(b.addedAt||0));
+    if(open){const i=photos.findIndex(p=>p.id===open);if(i<0)$("#pv").close();else openPhoto(i)}
+    if(view&&view.x)renderMatch();
+  },e=>console.warn("photos:",e.message)); /* older Firestore rules: the page works without photos */
+}
+const photosHTML=()=>photos.length?`<div class="card"><div class="phs">${photos.map((p,i)=>`<button class="ph" data-i="${i}" aria-label="Photo ${i+1}${p.addedBy?" by "+esc(p.addedBy):""}"><img src="${esc(driveUrl(p.fileId,400))}" loading="lazy" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div></div>`
+  :'<div class="card empty"><b>No photos of this match yet</b>Add them in the app: open the match, then Photos.</div>';
+function openPhoto(i){
+  const p=photos[i];if(!p)return;photoAt=i;
+  const img=$("#pvI"),src=driveUrl(p.fileId,1600);if(img.src!==src){img.removeAttribute("src");img.src=src}
+  img.alt="Photo "+(i+1)+(p.addedBy?" by "+p.addedBy:"");
+  $("#pvT").innerHTML=`<b>${esc(p.addedBy||"Photo")}</b><br><small>${esc(new Date(p.addedAt||0).toLocaleString())} · ${i+1} of ${photos.length}</small>`;
+  $("#pvP").hidden=i===0;$("#pvN").hidden=i===photos.length-1;
+  if(!$("#pv").open)$("#pv").showModal();
+}
+$("#pvX").onclick=()=>$("#pv").close();$("#pvP").onclick=()=>openPhoto(photoAt-1);$("#pvN").onclick=()=>openPhoto(photoAt+1);
+$("#pv").addEventListener("keydown",e=>{if(e.key==="ArrowLeft")openPhoto(photoAt-1);if(e.key==="ArrowRight")openPhoto(photoAt+1)});
+let px=0;$("#pv").addEventListener("touchstart",e=>{px=e.touches.length===1?e.touches[0].clientX:NaN},{passive:true});
+$("#pv").addEventListener("touchend",e=>{const d=e.changedTouches[0].clientX-px;if(Math.abs(d)>60)openPhoto(photoAt+(d<0?1:-1))},{passive:true});
+
+/* ---------- celebrations ----------
+   Same rules as the app's stats/Milestones.kt: change one only together with the other. */
+function moment(inn,b){ /* inn: the innings' balls in order, b: the one just bowled */
+  const up=inn.filter(x=>x.ballId<=b.ballId),same=(p,q)=>kp(p)===kp(q),bat=clean(b.strikerName),bw=clean(b.bowlerName);
+  const his=up.filter(x=>same(x.strikerName,bat)),runs=his.filter(offBat).reduce((a,x)=>a+(x.runsScored||0),0);
+  const before=offBat(b)?runs-(b.runsScored||0):runs,line=bat+"  "+runs+" ("+his.filter(faced).length+")";
+  const hit=n=>x=>!x.isWicket&&offBat(x)&&!x.isOverthrow&&x.runsScored===n;
+  const row=(l,f)=>{let n=0;for(let i=l.length-1;i>=0&&f(l[i]);i--)n++;return n>0&&n%3===0};
+  const bowled=up.filter(x=>same(x.bowlerName,bw)&&x.extraType!=="PENALTY"),w=bowlWkt(b);
+  const mark=Math.floor(runs/50)*50,reached=!!bat&&Math.floor(runs/50)>Math.floor(before/50);
+  const m=(o,k,t,d,big)=>({o,k,t,d,big,id:b.ballId});
+  if(reached&&mark>=100)return m(0,"fifty",mark+"!",line,1);
+  if(w&&row(bowled,bowlWkt))return m(1,"w","HAT-TRICK!",bw+", 3 wickets in 3 balls",1);
+  if(reached)return m(2,"fifty","FIFTY!",line,1);
+  if(w&&bowled.filter(bowlWkt).length===5)return m(3,"w","5 WICKETS!",bw,1);
+  if(hit(6)(b)&&row(his.filter(faced),hit(6)))return m(4,"b6","3 SIXES IN A ROW!",line,1);
+  if(hit(4)(b)&&row(his.filter(faced),hit(4)))return m(5,"b4","3 FOURS IN A ROW!",line,1);
+  if(b.isWicket)return m(6,"w","WICKET",outName(b),0);
+  if(hit(6)(b))return m(7,"b6","SIX",bat,0);
+  if(hit(4)(b))return m(8,"b4","FOUR",bat,0);
+  return null;
+}
+/* Follows one live match. What was already there when it was opened, an undone ball and the same
+   ball twice are not celebrated. */
+function celebrations(){
+  let mid=null,seen=-1;
+  return x=>{
+    const last=x.balls.reduce((a,b)=>Math.max(a,b.ballId),0);
+    if(mid!==x.m.matchId){mid=x.m.matchId;seen=last;return}
+    if(last<seen){stopParty();return}
+    if(last===seen)return;
+    const best=x.balls.filter(b=>b.ballId>seen).slice(-6).map(b=>moment(x.balls.filter(c=>c.inningsId===b.inningsId),b)).filter(Boolean).sort((a,b)=>a.o-b.o)[0];
+    seen=last;if(best)celebrate(best);
+  };
+}
+let celT=0;
+function stopParty(){clearTimeout(celT);$("#cel").hidden=true;$("#cel").innerHTML=""}
+function celebrate(c){
+  stopParty();
+  const el=$("#cel"),[k,kt]={w:["var(--live)","#fff"],b6:["var(--six)","#fff"],b4:["var(--g)","#fff"],fifty:["#76abae","#0b1f1f"]}[c.k];
+  const col=["#76abae","var(--g)","var(--six)","var(--amber)","var(--live)"],R=Math.random;
+  el.className=c.big?"big":"";el.style.setProperty("--k",k);el.style.setProperty("--kt",kt);
+  el.innerHTML=(c.big?Array.from({length:70},(_,i)=>`<i style="left:${R()*100}%;background:${col[i%5]};--dx:${R()*120-60}px;--rt:${R()*900-450}deg;animation-duration:${1.3+R()*.9}s;animation-delay:${R()*.5}s"></i>`).join(""):"")
+    +`<div class="pop"><b>${esc(c.t)}</b><span>${esc(c.d)}</span></div>`;
+  el.hidden=false;celT=setTimeout(stopParty,c.big?2600:1000);
+}
 function openDialog(title,html){$("#dT").textContent=title;$("#dB").innerHTML=html;if(!$("#dlg").open)$("#dlg").showModal()}
 $("#dX").onclick=()=>$("#dlg").close();
 
@@ -436,11 +558,11 @@ function pace(d){
 }
 function renderLive(){
   const now=Date.now();
-  const list=liveDocs.filter(d=>!d.isCompleted&&now-d.ms<LIVE_MS).sort((a,b)=>b.ms-a.ms);
+  const list=[...liveDocs,...(isAdmin?testDocs:[])].filter(d=>!d.isCompleted&&now-d.ms<LIVE_MS).sort((a,b)=>b.ms-a.ms);
   $("#livePip").hidden=!list.length;
   $("#liveList").innerHTML=list.length?list.map(d=>{
     const rows=(d.innings||[]).map(i=>`<div class="row"><span class="tm">${esc(i.team)}${i.superOver?" (SO)":""}</span><span><span class="num sc">${i.runs}/${i.wickets}</span><span class="ov">${esc(i.overs)} ov</span></span></div>`).join("")||`<div class="row"><span class="tm">${esc(d.teamA)} v ${esc(d.teamB)}</span></div>`;
-    return `<button class="board" data-c="${esc(d.id)}"><div class="tag"><span class="livedot">LIVE</span><span>${d.totalOvers} overs · ${ago(d.ms)}</span></div>${rows}
+    return `<button class="board" data-c="${esc(d.id)}"><div class="tag"><span><span class="livedot">LIVE</span>${isTestCode(d.id)?' <span class="test">TEST</span>':""}</span><span>${d.totalOvers} overs · ${ago(d.ms)}</span></div>${rows}
     ${d.target?`<div class="who">Target <b>${d.target}</b></div>`:""}
     ${pace(d)}
     <div class="who">${d.striker?`<b>${esc(d.striker)}*</b> &amp; ${esc(d.nonStriker)} · `:""}${d.bowler?`bowling <b>${esc(d.bowler)}</b>`:""}</div>
@@ -452,8 +574,13 @@ function renderLive(){
     lastScore.set(d.id,k);
   });
 }
+const liveRow=d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}};
+function followTests(){
+  if(testUnsub){testUnsub();testUnsub=null}testDocs=[];
+  if(isAdmin)testUnsub=onSnapshot(collection(db,"test_live_scores"),s=>{testDocs=s.docs.map(liveRow);renderLive()},e=>console.warn("test matches:",e.message));
+}
 onSnapshot(collection(db,"live_scores"),snap=>{
-  liveDocs=snap.docs.map(d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}});
+  liveDocs=snap.docs.map(liveRow);
   $("#sync").textContent="Updated "+new Date().toLocaleTimeString();renderLive();
 },fail);
 setInterval(renderLive,30000);
@@ -488,7 +615,7 @@ function renderHist(){
 const ADMIN_HASH="4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2";
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 let isAdmin=false;try{isAdmin=sessionStorage.getItem("wickt_admin")==="1"}catch(e){}
-function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";if(matches.length)renderHist();if(view&&view.x&&view.tab==="team")renderMatch()}
+function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";followTests();renderLive();if(matches.length)renderHist();if(view&&view.x&&view.tab==="team")renderMatch()}
 $("#adm").onclick=()=>{
   if(isAdmin){isAdmin=false;try{sessionStorage.removeItem("wickt_admin")}catch(e){}syncAdminUi();return}
   openDialog("Admin login",`<div class="fld"><input id="aU" placeholder="Username" autocomplete="username" autocapitalize="off"><input id="aP" type="password" placeholder="Password" autocomplete="current-password"><div class="msg" id="aM" role="alert"></div><button class="btn" id="aGo">Log in</button></div>`);
@@ -636,7 +763,7 @@ function wirePlayers(x){
 function players(list,res){
   const P=new Map();
   const blank=k=>{if(!P.has(k))P.set(k,{k,cn:null,ct:null,nv:new Map(),tv:new Map(),raw:new Set(),teams:new Map(),m:new Set(),
-      r:0,b:0,f:0,s:0,inns:0,no:0,hs:0,hsNo:false,batted:false,bowled:false,bi:0,bb:0,br:0,w:0,best:null,ct_:0,st:0,ro:0,listed:false});return P.get(k)};
+      r:0,b:0,f:0,s:0,inns:0,no:0,hs:0,hsNo:false,c50:0,c100:0,batted:false,bowled:false,bi:0,bb:0,br:0,w:0,best:null,ct_:0,st:0,ro:0,listed:false});return P.get(k)};
   const who=(name,team,mi)=>{
     const q=res(name,team),rn=clean(name),rt=clean(team),p=blank(key(q.n,q.t));
     if(q.merged){p.cn=q.n;p.ct=q.t}else{vote(p.nv,rn);vote(p.tv,rt)}
@@ -656,7 +783,7 @@ function players(list,res){
       const p=who(n,i.battingTeam,mi);
       if(!inn.has(p))inn.set(p,{r:0,b:0,f:0,s:0,out:false});
       const e=inn.get(p);e.r+=r;e.b+=bf;e.f+=f;e.s+=s;e.out=e.out||out});
-    inn.forEach((e,p)=>{p.batted=true;p.inns++;if(!e.out)p.no++;p.r+=e.r;p.b+=e.b;p.f+=e.f;p.s+=e.s;
+    inn.forEach((e,p)=>{p.batted=true;p.inns++;if(!e.out)p.no++;if(e.r>=100)p.c100++;else if(e.r>=50)p.c50++;p.r+=e.r;p.b+=e.b;p.f+=e.f;p.s+=e.s;
       if(e.r>p.hs||(e.r===p.hs&&!e.out&&!p.hsNo)){p.hs=e.r;p.hsNo=!e.out}});
     const bo=new Map();
     balls.forEach(b=>{if(!clean(b.bowlerName))return;const p=who(b.bowlerName,i.bowlingTeam,mi);
@@ -798,7 +925,7 @@ function renderRank(C=compute()){
   const cols=all
     ?[["Mat",p=>p.mat],["Runs",p=>p.r],["Wkts",p=>p.w],["Bat Avg",bavg],["SR",bsr],["Bowl Avg",wavg],["Econ",ec],["Pts",apts,1]]
     :bat
-    ?[["Mat",p=>p.mat],["Inns",p=>p.inns],["Runs",p=>p.r,1],["Balls",p=>p.b],["HS",p=>p.hs+(p.hsNo?"*":"")],["Avg",bavg],["SR",bsr],["4s",p=>p.f],["6s",p=>p.s]]
+    ?[["Mat",p=>p.mat],["Inns",p=>p.inns],["Runs",p=>p.r,1],["Balls",p=>p.b],["HS",p=>p.hs+(p.hsNo?"*":"")],["Avg",bavg],["SR",bsr],["50s",p=>p.c50],["100s",p=>p.c100],["4s",p=>p.f],["6s",p=>p.s]]
     :[["Mat",p=>p.mat],["Inns",p=>p.bi],["Overs",p=>overs(p.bb)],["Runs",p=>p.br],["Wkts",p=>p.w,1],["Best",p=>p.best?p.best.w+"/"+p.best.r:"-"],["Avg",wavg],["Econ",ec],["SR",p=>p.w?d1(p.bb/p.w):"-"]];
   const ok=p=>all?(p.inns>0&&p.bb>0):bat?p.inns>0:(p.bb>0||p.w>0);
   const rows=P.filter(p=>ok(p)&&(!q||[p.n,...p.tl,...p.aka].join(" ").toLowerCase().includes(q)))
@@ -812,7 +939,7 @@ function renderRank(C=compute()){
   $("#rankRec").style.display=perf?"":"none";
   const note=$("#rankNote");
   note.style.display="block";
-  note.textContent=all?"All-rounders: players who have both batted and bowled. Ranked by Pts = runs + 20 × wickets.":perf?"Best single-match performances for each team: highest individual score and best bowling spell.":bat?"Mat = matches in the team, also when only fielding. Inns = times batted.":"Mat = matches in the team, also when only fielding. Inns = times bowled.";
+  note.textContent=all?"All-rounders: players who have both batted and bowled. Ranked by Pts = runs + 20 × wickets.":perf?"Best single-match performances for each team: highest individual score and best bowling spell.":bat?"Mat = matches in the team, also when only fielding. Inns = times batted. 50s = innings of 50 to 99, 100s = innings of 100 or more.":"Mat = matches in the team, also when only fielding. Inns = times bowled.";
   $("#q").style.display=perf?"none":"";
   $("#rankT").dataset.s=sortBy;
   $("#rankT").innerHTML=`<tr><th>#</th><th>Player</th>${cols.map(c=>`<th class="${c[2]?"hl":""}">${c[0]}</th>`).join("")}</tr>`

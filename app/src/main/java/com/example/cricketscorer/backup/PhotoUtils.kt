@@ -10,13 +10,32 @@ import android.util.Base64
 import com.example.cricketscorer.sync.PlayerProfileHub
 import java.io.ByteArrayOutputStream
 
-/** Turns a gallery picture into a small square profile photo (and back). */
+/** Turns a gallery picture into a profile photo or a match photo (and back). */
 object PhotoUtils {
-    private const val FULL_SIZE = 480
-    private const val THUMB_SIZE = 96
+    private const val FULL_SIZE = 1080
+    private const val THUMB_SIZE = 160
 
-    /** Reads, rotates upright, crops to the centre square and shrinks. Call off the main thread. */
+    /**
+     * The whole picture for the full-screen view, and a small square for the round icons. Call off
+     * the main thread. Null when it isn't a picture.
+     */
     fun prepareProfilePhoto(context: Context, uri: Uri): PlayerProfileHub.PhotoChange.Replace? {
+        val full = load(context, uri, FULL_SIZE) ?: return null
+        val side = minOf(full.width, full.height)
+        val square = Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
+        // Firestore takes at most 1 MB per document; a very detailed picture is compressed harder.
+        val text = listOf(82, 65, 45).firstNotNullOfOrNull { q -> encode(full, q).takeIf { it.length < 900_000 } } ?: return null
+        return PlayerProfileHub.PhotoChange.Replace(
+            fullBase64 = text,
+            thumbnailBase64 = encode(Bitmap.createScaledBitmap(square, THUMB_SIZE, THUMB_SIZE, true), 75)
+        )
+    }
+
+    /**
+     * Reads a picture upright, its longer side at most [maxSide]. Only the pixels are used, so the
+     * place and time a phone hides in its photos never go along.
+     */
+    fun load(context: Context, uri: Uri, maxSide: Int): Bitmap? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -24,7 +43,7 @@ object PhotoUtils {
 
         // Phone photos are 12 MP and more: decode at a fraction of that to save memory.
         var sample = 1
-        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= FULL_SIZE) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val decoded = resolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return null
@@ -38,26 +57,20 @@ object PhotoUtils {
                 else -> 0f
             }
         } ?: 0f
-
-        val side = minOf(decoded.width, decoded.height)
-        val square = Bitmap.createBitmap(
-            decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side,
-            Matrix().apply { postRotate(rotation) }, true
-        )
-        return PlayerProfileHub.PhotoChange.Replace(
-            fullBase64 = encode(Bitmap.createScaledBitmap(square, FULL_SIZE, FULL_SIZE, true), 80),
-            thumbnailBase64 = encode(Bitmap.createScaledBitmap(square, THUMB_SIZE, THUMB_SIZE, true), 70)
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height))
+        return Bitmap.createBitmap(
+            decoded, 0, 0, decoded.width, decoded.height,
+            Matrix().apply { postScale(scale, scale); postRotate(rotation) }, true
         )
     }
+
+    fun jpeg(bitmap: Bitmap, quality: Int): ByteArray =
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
 
     fun decode(base64: String): Bitmap? = runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }.getOrNull()
 
-    private fun encode(bitmap: Bitmap, quality: Int): String {
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-    }
+    private fun encode(bitmap: Bitmap, quality: Int): String = Base64.encodeToString(jpeg(bitmap, quality), Base64.NO_WRAP)
 }

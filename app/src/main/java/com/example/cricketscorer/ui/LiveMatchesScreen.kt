@@ -1,5 +1,9 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.TestMode
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,16 +34,18 @@ import com.example.cricketscorer.viewmodel.LiveMatchesViewModel
 @Composable
 fun LiveMatchesScreen(viewModel: LiveMatchesViewModel, onNavigateBack: () -> Unit, onOpenMatch: (code: String) -> Unit) {
     val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+    val withTests = remember { TestMode.isAdmin(context) }
     DisposableEffect(Unit) {
-        viewModel.start()
+        viewModel.start(withTests)
         onDispose { viewModel.stop() }
     }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Live matches", onBack = onNavigateBack)
-        RefreshBox(refreshing = state.loading && state.matches.isNotEmpty(), onRefresh = { viewModel.start() }) { when {
+        RefreshBox(refreshing = state.loading && state.matches.isNotEmpty(), onRefresh = { viewModel.start(withTests) }) { when {
             state.loading && state.matches.isEmpty() -> LoadingRows(count = 3, rowHeight = 150)
             state.error != null && state.matches.isEmpty() ->
-                EmptyState(Icons.Default.CloudOff, "Couldn't load live matches", "Check your internet and try again.", "Try again") { viewModel.start() }
+                EmptyState(Icons.Default.CloudOff, "Couldn't load live matches", "Check your internet and try again.", "Try again") { viewModel.start(withTests) }
             state.matches.isEmpty() ->
                 EmptyState(Icons.Default.SportsCricket, "No live matches right now", "Matches show here for everyone while they are being played.")
             else -> LazyColumn(
@@ -53,8 +59,10 @@ fun LiveMatchesScreen(viewModel: LiveMatchesViewModel, onNavigateBack: () -> Uni
 @Composable
 private fun LiveMatchCard(m: CloudSync.LiveMatchSummary, onClick: () -> Unit) {
     WicktCard(onClick = onClick) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LiveTag()
+            if (TestMode.isTestCode(m.code)) TestTag()
+            Spacer(Modifier.weight(1f))
             QuietText("${m.totalOvers} overs")
         }
         if (m.innings.isEmpty()) Text("${m.teamA} vs ${m.teamB}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

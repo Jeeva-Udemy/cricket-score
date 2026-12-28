@@ -1,5 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.data.TestMode
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.example.cricketscorer.stats.MatchCards
@@ -174,11 +175,14 @@ class RoomsViewModel(
         }
     }
 
+    /** Admins can create a shared match just for testing (see TestMode). */
+    val canTest: Boolean get() = TestMode.isAdmin(appContext)
+
     /** Creates a brand-new room, claiming its first slot for this device. */
-    fun createRoom() {
+    fun createRoom(test: Boolean = false) {
         _roomState.value = RoomUiState.Working
         viewModelScope.launch {
-            runCatching { CloudSync.createRoom(deviceId) }
+            runCatching { CloudSync.createRoom(deviceId, test && canTest) }
                 .onSuccess { code ->
                     RoomStore.setActiveRoom(appContext, code, slot = 1)
                     RoomStore.upsertRoomHistory(appContext, RoomStore.SavedRoom(roomCode = code, slot = 1))
