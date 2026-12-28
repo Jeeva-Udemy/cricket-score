@@ -179,7 +179,7 @@ fun ShareDataScreen(
                     if (state.profile.mobile.isBlank())
                         "Add your mobile number (Edit profile). Once your team Admin or Manager adds that number, the team's matches and squads appear here automatically."
                     else
-                        "${state.profile.mobile} isn't in the team yet. Ask your team Admin or Manager to add it — the team's matches and squads will then download automatically."
+                        "${state.profile.mobile} isn't in the team right now. Connect to the internet and open the app again. If an Admin removed this number, ask an Admin or Manager to add it back."
                 )
             }
 
@@ -506,59 +506,22 @@ private fun AddMemberDialog(
     )
 }
 
-/**
- * Name / mobile / email form — used on first launch (Home) and from "Edit profile".
- * Mobile is required (it's how Team Sharing recognises the phone); email is optional and
- * registers the person for automatic app updates (Firebase App Distribution).
- */
+/** "Edit profile": the login details again — all three stay mandatory. */
 @Composable
 internal fun ProfileDialog(
     title: String,
     initial: UserProfileStore.Profile,
     dismissLabel: String,
-    intro: String? = null,
     onSave: (name: String, mobile: String, email: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initial.name) }
-    var mobile by remember { mutableStateOf(initial.mobile) }
-    var email by remember { mutableStateOf(initial.email) }
-    val mobileOk = UserProfileStore.isValidMobile(mobile)
-    val emailOk = email.isBlank() || UserProfileStore.isValidEmail(email)
-
+    var form by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                intro?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                OutlinedTextField(
-                    value = name, onValueChange = { name = capitalizeFirstLetter(it) },
-                    label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = mobile, onValueChange = { mobile = it },
-                    label = { Text("Mobile number") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    isError = mobile.isNotBlank() && !mobileOk,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it.trim() },
-                    label = { Text("Gmail / email (for app updates)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    isError = !emailOk,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Use the Google account on this phone — new versions of the app are sent to it (Firebase App Distribution).",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
+        text = { UserDetailsForm(form = form, onChange = { form = it }) },
         confirmButton = {
-            Button(onClick = { onSave(name, mobile, email) }, enabled = mobileOk && emailOk) { Text("Save") }
+            Button(onClick = { onSave(form.name, form.mobile, form.email) }, enabled = userDetailsValid(form)) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } }
     )

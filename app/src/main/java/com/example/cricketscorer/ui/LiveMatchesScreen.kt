@@ -66,7 +66,7 @@ fun LiveMatchesScreen(
             )
             state.matches.isEmpty() -> CenteredMessage(
                 "No live matches right now",
-                "Matches scored inside a Room show up here for everyone while they are being played."
+                "Matches show up here for everyone while they are being played."
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),

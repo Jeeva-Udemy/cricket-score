@@ -103,6 +103,8 @@ fun ScoringScreen(
     // the phone that's scoring has to leave the ground mid-match and hand off to another
     // device.
     var showExitRoomDialog by remember { mutableStateOf(false) }
+    // "Score from this phone": the phone that was scoring died or can't continue.
+    var showTakeoverDialog by remember { mutableStateOf(false) }
 
     if (state.isLoading || state.match == null || state.currentInnings == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -168,7 +170,7 @@ fun ScoringScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ExitToApp,
-                                        contentDescription = "Exit room",
+                                        contentDescription = "Exit shared match",
                                         modifier = Modifier.height(16.dp)
                                     )
                                 }
@@ -178,10 +180,10 @@ fun ScoringScreen(
                     // req #3/#4: make it obvious which device currently has the ball, so
                     // "why can't I enter anything" is never a mystery on the read-only phone.
                     if (state.isSharedMatch) {
-                        val label = if (state.canEditScore) {
-                            "You're scoring (${state.myTeam ?: "this team"})"
-                        } else {
-                            "View only — ${innings.battingTeam} is scoring"
+                        val label = when {
+                            !state.canEditScore -> "View only — ${state.otherScorerName} is scoring"
+                            state.takeoverDeviceId != null -> "You're scoring this match"
+                            else -> "You're scoring (${state.myTeam ?: "this team"})"
                         }
                         Text(
                             label,
@@ -275,7 +277,8 @@ fun ScoringScreen(
                 onOverthrowClick = { if (state.canEditScore) showOverthrowDialog = true },
                 onCompleteInningsClick = { if (state.canEditScore) showCompleteInningsDialog = true },
                 onSetTargetClick = { if (state.canEditScore) showSetTargetDialog = true },
-                onStartSuperOverClick = { showSuperOverTeamDialog = true }
+                onStartSuperOverClick = { showSuperOverTeamDialog = true },
+                onTakeOverClick = { showTakeoverDialog = true }
             )
             1 -> ScorecardTabContent(state = state)
             2 -> OversTabContent(state = state)
@@ -294,11 +297,11 @@ fun ScoringScreen(
     if (showExitRoomDialog) {
         AlertDialog(
             onDismissRequest = { showExitRoomDialog = false },
-            title = { Text("Exit room?") },
+            title = { Text("Exit shared match?") },
             text = {
                 Text(
-                    "You'll stop scoring for this room on this phone. The other device can " +
-                        "stay in the room, and a different phone can take your place.",
+                    "You'll stop scoring this shared match on this phone. The other device can " +
+                        "stay in it, and a different phone can take your place.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -308,11 +311,21 @@ fun ScoringScreen(
                     showExitRoomDialog = false
                     onNavigateBack()
                 }) {
-                    Text("Exit Room")
+                    Text("Exit")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showExitRoomDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showTakeoverDialog) {
+        TakeoverDialog(
+            onDismiss = { showTakeoverDialog = false },
+            onConfirm = {
+                showTakeoverDialog = false
+                viewModel.takeOverScoring()
             }
         )
     }
@@ -377,11 +390,15 @@ fun ScoringScreen(
         WicketDialog(
             strikerName = innings.strikerName,
             nonStrikerName = innings.nonStrikerName,
+            bowlerName = innings.currentBowlerName,
+            fielderNames = state.fielderNames,
             isLastBallOfOver = innings.ballsThisOver == 5,
             availableIncomingBatsmen = state.availableIncomingBatsmen,
             onDismiss = { showWicketDialog = false },
-            onConfirm = { wicketType, runsCompleted, newBatsmanName, dismissedEnd, incomingAtStrikerEnd ->
-                viewModel.recordWicket(wicketType, runsCompleted, newBatsmanName, dismissedEnd, incomingAtStrikerEnd)
+            onConfirm = { wicketType, runsCompleted, newBatsmanName, dismissedEnd, incomingAtStrikerEnd, fielder, fielder2 ->
+                viewModel.recordWicket(
+                    wicketType, runsCompleted, newBatsmanName, dismissedEnd, incomingAtStrikerEnd, fielder, fielder2
+                )
                 showWicketDialog = false
             }
         )
@@ -453,7 +470,8 @@ private fun LiveScoreTabContent(
     onOverthrowClick: () -> Unit,
     onCompleteInningsClick: () -> Unit,
     onSetTargetClick: () -> Unit,
-    onStartSuperOverClick: () -> Unit
+    onStartSuperOverClick: () -> Unit,
+    onTakeOverClick: () -> Unit
 ) {
     val match = state.match!!
     val innings = state.currentInnings!!
@@ -612,11 +630,31 @@ private fun LiveScoreTabContent(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${innings.battingTeam} is scoring this innings from their phone. " +
-                                "You'll be able to update the score once ${innings.bowlingTeam} " +
-                                "bats.",
+                            if (match.shareCode != null && state.takeoverDeviceId == null) {
+                                "${innings.battingTeam} is scoring this innings from their phone. " +
+                                    "You'll be able to update the score once ${innings.bowlingTeam} " +
+                                    "bats."
+                            } else {
+                                "${state.otherScorerName} is scoring this match on another phone. " +
+                                    "The score updates here by itself."
+                            },
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Text(
+                            "Is that phone dead or can't continue?",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Button(
+                            onClick = onTakeOverClick,
+                            enabled = !state.takeoverInProgress,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (state.takeoverInProgress) "Getting the latest score…" else "Score from this phone")
+                        }
+                        state.takeoverError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             } else {
@@ -795,12 +833,7 @@ private fun OversTabContent(state: com.example.cricketscorer.viewmodel.ScoringUi
                     Divider()
                     summary.balls.forEach { ball ->
                         val outcomeLabel = when {
-                            ball.isWicket -> {
-                                val out = ScorecardCalculator.dismissedName(ball)
-                                val how = ball.wicketType.name.replace("_", " ").lowercase()
-                                val extra = if (ball.wicketType == WicketType.RUN_OUT && ball.runsScored > 0) " +${ball.runsScored}" else ""
-                                "Wicket: $out ($how)$extra"
-                            }
+                            ball.isWicket -> ScorecardCalculator.wicketLabel(ball)
                             ball.extraType == ExtraType.WIDE -> "Wide (+${ball.runsScored + ball.extraRuns} runs)"
                             ball.extraType == ExtraType.NO_BALL -> "No Ball (+${ball.runsScored + ball.extraRuns} runs)"
                             ball.extraType == ExtraType.BYE -> "Bye (${ball.runsScored} runs)"
@@ -815,8 +848,19 @@ private fun OversTabContent(state: com.example.cricketscorer.viewmodel.ScoringUi
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Ball ${summary.overNumber - 1}.${ball.ballNumberInOver}: $batsman", fontSize = 13.sp)
-                            Text(outcomeLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(
+                                "Ball ${summary.overNumber - 1}.${ball.ballNumberInOver}: $batsman",
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            // Wickets name the fielder and bowler, so they may need two lines.
+                            Text(
+                                outcomeLabel,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(1.2f)
+                            )
                         }
                     }
                 }
@@ -1255,10 +1299,12 @@ private fun SelectOpeningPlayersDialog(
 private fun WicketDialog(
     strikerName: String,
     nonStrikerName: String,
+    bowlerName: String,
+    fielderNames: List<String>,
     isLastBallOfOver: Boolean,
     availableIncomingBatsmen: List<String>,
     onDismiss: () -> Unit,
-    onConfirm: (WicketType, Int, String, DismissedEnd, Boolean) -> Unit
+    onConfirm: (WicketType, Int, String, DismissedEnd, Boolean, String, String) -> Unit
 ) {
     var selectedType by remember { mutableStateOf<WicketType?>(null) }
     var runsCompleted by remember { mutableStateOf(0) }
@@ -1271,6 +1317,12 @@ private fun WicketDialog(
     var incomingAtStrikerEndOverride by remember { mutableStateOf<Boolean?>(null) }
     // req #4: selecting the incoming batsman highlights Confirm and closes the keyboard
     val incomingBatsmanFocusRequester = remember { FocusRequester() }
+    // Who took the wicket: catcher / wicketkeeper / run-out fielder(s). The bowler is the one
+    // bowling this over. Starts empty again when another kind of wicket is picked.
+    var fielderName by remember(selectedType) { mutableStateOf("") }
+    var fielder2Name by remember(selectedType) { mutableStateOf("") }
+    val fielderFocusRequester = remember { FocusRequester() }
+    val fielderMissing = selectedType?.needsFielder == true && fielderName.isBlank()
     val confirmButtonFocusRequester = remember { FocusRequester() }
 
     val isRunOut = selectedType == WicketType.RUN_OUT
@@ -1356,7 +1408,56 @@ private fun WicketDialog(
                         }
                     }
                 }
+                selectedType?.let { type ->
+                    Divider()
+                    if (type != WicketType.RUN_OUT) {
+                        Text("Bowler: $bowlerName", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    if (type.needsFielder) {
+                        Text(
+                            when (type) {
+                                WicketType.CAUGHT -> "Who took the catch?"
+                                WicketType.STUMPED -> "Who did the stumping?"
+                                else -> "Who ran the batsman out?"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        PlayerPickerField(
+                            label = when (type) {
+                                WicketType.CAUGHT -> "Caught by"
+                                WicketType.STUMPED -> "Keeper"
+                                else -> "Fielder"
+                            },
+                            value = fielderName,
+                            onValueChange = { fielderName = it },
+                            availablePlayerNames = fielderNames,
+                            focusRequester = fielderFocusRequester,
+                            nextFocusRequester = incomingBatsmanFocusRequester
+                        )
+                        if (type == WicketType.CAUGHT) {
+                            TextButton(onClick = { fielderName = bowlerName }) {
+                                Text("Caught & bowled by $bowlerName")
+                            }
+                        }
+                        if (type == WicketType.RUN_OUT) {
+                            PlayerPickerField(
+                                label = "2nd fielder",
+                                value = fielder2Name,
+                                onValueChange = { fielder2Name = it },
+                                availablePlayerNames = fielderNames.filter { it != fielderName },
+                                nextFocusRequester = incomingBatsmanFocusRequester
+                            )
+                            Text(
+                                "2nd fielder is optional — e.g. one throws, the other breaks the stumps.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
+                Text("Next batsman", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 PlayerPickerField(
                     label = "Batsman",
                     value = newBatsmanName,
@@ -1393,9 +1494,9 @@ private fun WicketDialog(
                 onClick = {
                     val type = selectedType ?: return@TextButton
                     val end = dismissedEnd ?: return@TextButton
-                    onConfirm(type, runsCompleted, newBatsmanName, end, incomingAtStrikerEnd)
+                    onConfirm(type, runsCompleted, newBatsmanName, end, incomingAtStrikerEnd, fielderName, fielder2Name)
                 },
-                enabled = selectedType != null && dismissedEnd != null && newBatsmanName.isNotBlank(),
+                enabled = selectedType != null && dismissedEnd != null && newBatsmanName.isNotBlank() && !fielderMissing,
                 modifier = Modifier.focusRequester(confirmButtonFocusRequester)
             ) { Text("Confirm") }
         },
@@ -1445,7 +1546,7 @@ private fun SelectSuperOverBattingTeamDialog(
  * req: "Keep a QR code and scan option as well to join the match along with manually
  * entering the code." — shown from the tappable QR icon next to "Match Code: XXXXXX" on the
  * scoring device, so the other phone can just point its camera at this instead of typing the
- * 6 characters in by hand (Home > Room > Scan Room Code).
+ * 6 characters in by hand (Home > Shared Match > Scan Code).
  */
 @Composable
 private fun ShareMatchQrDialog(code: String, onDismiss: () -> Unit) {
@@ -1461,7 +1562,7 @@ private fun ShareMatchQrDialog(code: String, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "On the other phone: Home → Room → Scan Room Code.",
+                    "On the other phone: Home → Shared Match → + → Scan Code.",
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()

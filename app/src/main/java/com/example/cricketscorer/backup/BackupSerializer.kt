@@ -70,7 +70,13 @@ object BackupSerializer {
         put("createdAt", createdAt)
         put("shareCode", shareCode ?: JSONObject.NULL)
         put("wasSuperOver", wasSuperOver)
+        put("enteredBy", enteredBy ?: JSONObject.NULL)
+        put("liveCode", liveCode ?: JSONObject.NULL)
+        put("originDeviceId", originDeviceId ?: JSONObject.NULL)
     }
+
+    private fun JSONObject.nullableString(key: String): String? =
+        if (has(key) && !isNull(key)) getString(key) else null
 
     private fun JSONObject.toMatchEntity(): MatchEntity = MatchEntity(
         matchId = getLong("matchId"),
@@ -87,7 +93,10 @@ object BackupSerializer {
         resultSummary = if (isNull("resultSummary")) null else getString("resultSummary"),
         createdAt = optLong("createdAt", System.currentTimeMillis()),
         shareCode = if (has("shareCode") && !isNull("shareCode")) getString("shareCode") else null,
-        wasSuperOver = optBoolean("wasSuperOver", false)
+        wasSuperOver = optBoolean("wasSuperOver", false),
+        enteredBy = nullableString("enteredBy"),
+        liveCode = nullableString("liveCode"),
+        originDeviceId = nullableString("originDeviceId")
     )
 
     // ---- Innings ----
@@ -165,6 +174,8 @@ object BackupSerializer {
         put("dismissedPlayerName", dismissedPlayerName)
         put("bowlerName", bowlerName)
         put("isOverthrow", isOverthrow)
+        put("fielderName", fielderName)
+        put("fielder2Name", fielder2Name)
         put("timestamp", timestamp)
         put("preTotalRuns", preTotalRuns)
         put("preWickets", preWickets)
@@ -198,6 +209,8 @@ object BackupSerializer {
         dismissedPlayerName = optString("dismissedPlayerName", ""),
         bowlerName = optString("bowlerName", "Bowler 1"),
         isOverthrow = optBoolean("isOverthrow", false),
+        fielderName = optString("fielderName", ""),
+        fielder2Name = optString("fielder2Name", ""),
         timestamp = optLong("timestamp", System.currentTimeMillis()),
         preTotalRuns = optInt("preTotalRuns", 0),
         preWickets = optInt("preWickets", 0),

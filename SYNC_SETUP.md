@@ -1,8 +1,8 @@
 # Cloud Sync (Mobile1 + Mobile2, TeamA + TeamB) — Setup
 
 This lets two phones score the **same match(es)** together via a **Room**: one phone creates a
-room and gets a 6-character **Room Code**; the other phone enters it via **Home > Room > Join
-Room**. From then on, every ball either phone enters is mirrored to the other in real time via
+room and gets a 6-character **Room Code**; the other phone enters it via **Home > Shared Match >
+Join Shared Match**. From then on, every ball either phone enters is mirrored to the other in real time via
 Cloud Firestore — and because the code belongs to the *room* rather than to one match, the
 same two phones can start match after match in it (req: "3 to 5 matches in the same day with
 the same squad") without sharing a new code every time. At most two devices may hold the
@@ -61,6 +61,7 @@ service cloud.firestore {
   }
 }
 ```
+(Shortened — `firestore.rules` in this repo is the full, current version.)
 
 Paste it into **Firestore Database > Rules** in the console and click **Publish**. Every room's
 *current* match lives under `liveMatches/{roomCode}` and holds one JSON blob of that match's
@@ -81,9 +82,9 @@ Firebase's paid Blaze plan for scheduled functions.
 1. Sync Gradle / rebuild the app (Android Studio will pick up the new `google-services.json`
    and the `com.google.gms.google-services` plugin automatically).
 2. Install the app on two devices (or one device + one emulator).
-3. On **Mobile1**: Home screen > **Room** > **Create Room**. Note the Room Code shown.
-4. On **Mobile2**: Home screen > **Room** > enter that code (or scan the QR code) > **Join
-   Room**.
+3. On **Mobile1**: Home screen > **Shared Match** > **Create Shared Match**. Note the Room Code shown.
+4. On **Mobile2**: Home screen > **Shared Match** > enter that code (or scan the QR code) > **Join
+   Shared Match**.
 5. On **Mobile1**: tap **Start Match** from the Room dialog, set up the match as normal, and
    pick which team **this** phone is scoring the 1st innings for. The other phone picks up the
    match automatically — no separate "join" step needed for it.
@@ -109,10 +110,14 @@ Firebase's paid Blaze plan for scheduled functions.
   keeps its own local squad list; picking the same saved squad on both phones when setting up
   each match in the room keeps names consistent.
 - **A match only gets a share code when it's created inside a Room.** A match started without
-  an active room stays purely local/offline (no Firestore write at all) — Rooms are now the
-  only way to share a match live between two phones, replacing the old per-match "Join Shared
+  an active room is scored on one phone (others can watch it on Live Match) — Rooms are the
+  only way for two phones to score one match together, replacing the old per-match "Join Shared
   Match" flow.
-- **Room slots are freed by an explicit Exit, not automatically.** If a phone goes offline or
-  the app is closed without tapping **Exit Room**, it still holds its slot — the other user
-  needs that phone's owner to exit (or, in a pinch, exit the room and both rejoin) before a
-  third device can take the freed spot.
+- **If the scoring phone dies**, open the match on any other phone (Live Match → the match, or the
+  scoring screen of the second phone) and tap **Score from this phone**. It continues from the
+  last ball that was uploaded; balls scored without internet stay on the dead phone. The
+  claim is stored in `rooms/{code}` (`scorerDeviceId`), and `CloudSync.pushSnapshot` refuses
+  uploads from any other phone, so the old phone can't overwrite the newer score when it is
+  switched on again. All phones need this version of the app for that to hold.
+- **Room slots are freed by an explicit Exit — or replaced.** A third phone that enters the code of
+  a full shared match can take the place of either phone.

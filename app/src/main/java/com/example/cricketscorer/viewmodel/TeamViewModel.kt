@@ -78,7 +78,16 @@ class TeamViewModel(
 
     fun saveProfile(name: String, mobile: String, email: String) {
         val old = UserProfileStore.get(appContext)
+        val numberChanged = UserProfileStore.normalizeMobile(mobile) != old.mobile
+        if (numberChanged) UserProfileStore.setCachedRole(appContext, null)
         UserProfileStore.save(appContext, name, mobile, email)
+        if (numberChanged) {
+            // A new number logs in like on a new phone: User, unless it already has a role.
+            viewModelScope.launch {
+                runCatching { sync.registerIfNeeded() }
+                refreshRole()
+            }
+        }
         if (email.isNotBlank() && !email.equals(old.email, ignoreCase = true)) {
             viewModelScope.launch {
                 runCatching { TeamHub.requestTesterAccess(email, name, UserProfileStore.normalizeMobile(mobile)) }

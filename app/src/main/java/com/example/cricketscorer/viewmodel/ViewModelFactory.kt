@@ -33,6 +33,12 @@ class ViewModelFactory(
                 LiveMatchesViewModel() as T
             modelClass.isAssignableFrom(TeamViewModel::class.java) ->
                 TeamViewModel(repository, appContext) as T
+            modelClass.isAssignableFrom(LoginViewModel::class.java) ->
+                LoginViewModel(repository, appContext) as T
+            modelClass.isAssignableFrom(AdminMatchesViewModel::class.java) ->
+                AdminMatchesViewModel(repository, appContext) as T
+            modelClass.isAssignableFrom(PlayerProfilesViewModel::class.java) ->
+                PlayerProfilesViewModel(repository, appContext) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

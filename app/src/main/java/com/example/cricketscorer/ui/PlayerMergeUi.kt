@@ -221,13 +221,15 @@ fun SelectablePlayerCard(
     onToggle: (String) -> Unit,
     /** Non-null = this player is a merge result and the viewer may revert it. */
     onRevert: (() -> Unit)? = null,
+    /** Tapping a player (outside merge mode) opens their profile. */
+    onOpen: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (mergeMode) onToggle(player.playerKey) },
+                onClick = { if (mergeMode) onToggle(player.playerKey) else onOpen() },
                 onLongClick = { onToggle(player.playerKey) }
             ),
         colors = CardDefaults.cardColors(

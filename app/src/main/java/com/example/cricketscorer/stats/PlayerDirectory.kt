@@ -1,0 +1,55 @@
+package com.example.cricketscorer.stats
+
+import com.example.cricketscorer.data.BackupSnapshot
+import com.example.cricketscorer.data.PlayerProfile
+
+/**
+ * Everyone on the Players page: players from the squads, from the scored matches and from saved
+ * profiles, joined into one entry per person. A person is name + team, after "Merge players" —
+ * the same identity Player Stats and Rankings use (see [PlayerIdentity]).
+ */
+object PlayerDirectory {
+
+    data class Player(
+        val key: String,
+        val name: String,
+        val team: String,
+        val profile: PlayerProfile?,
+        val stats: PlayerStatsCalculator.PlayerCareerStats?
+    )
+
+    fun keyOf(snapshot: BackupSnapshot?, name: String, team: String): String =
+        PlayerMergeResolver(snapshot?.playerMerges.orEmpty()).resolve(name, team).key
+
+    fun build(snapshot: BackupSnapshot, profiles: List<PlayerProfile>): List<Player> {
+        val resolver = PlayerMergeResolver(snapshot.playerMerges)
+        val stats = PlayerStatsCalculator.computePlayerStats(
+            snapshot.matches, snapshot.innings, snapshot.ballEvents, snapshot.playerMerges
+        ).filterNot { isPlaceholder(it.playerName) }.associateBy { it.playerKey }
+
+        val players = linkedMapOf<String, Player>()
+        stats.forEach { (key, s) -> players[key] = Player(key, s.playerName, s.team, null, s) }
+
+        val teamBySquad = snapshot.squads.associate { it.squadId to it.teamName }
+        snapshot.players.forEach { p ->
+            val r = resolver.resolve(p.name, teamBySquad[p.squadId].orEmpty())
+            if (r.key !in players && !isPlaceholder(r.name)) players[r.key] = Player(r.key, r.name, r.team, null, null)
+        }
+
+        profiles.sortedBy { it.updatedAtMs }.forEach { profile ->
+            val r = resolver.resolve(profile.name, profile.team)
+            // No team filled in: use the only player with that name, if there is exactly one.
+            val key = if (r.key in players || profile.team.isNotBlank()) r.key
+            else players.values.filter { PlayerIdentity.keyPart(it.name) == PlayerIdentity.keyPart(profile.name) }
+                .singleOrNull()?.key ?: r.key
+            val existing = players[key]
+            players[key] = Player(
+                key, profile.name, profile.team.ifBlank { existing?.team.orEmpty() }, profile, existing?.stats
+            )
+        }
+        return players.values.sortedWith(compareBy({ it.name.lowercase() }, { it.team.lowercase() }))
+    }
+
+    private val PLACEHOLDER = Regex("^(Batsman|Bowler) \\d+$")
+    private fun isPlaceholder(name: String) = PLACEHOLDER.matches(name.trim())
+}

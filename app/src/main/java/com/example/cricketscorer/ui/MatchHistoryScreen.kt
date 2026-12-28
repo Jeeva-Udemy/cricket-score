@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.example.cricketscorer.backup.ShareUtils
@@ -78,7 +81,9 @@ fun MatchHistoryScreen(
     viewModel: HomeViewModel,
     onNavigateBack: () -> Unit,
     onOpenMatch: (matchId: Long) -> Unit,
-    onOpenDashboard: (matchId: Long) -> Unit = {}
+    onOpenDashboard: (matchId: Long) -> Unit = {},
+    /** Admin's "All phones" tab. */
+    allPhonesContent: @Composable () -> Unit = {}
 ) {
     val allMatches by viewModel.matches.collectAsState()
     val shareState by viewModel.shareState.collectAsState()
@@ -87,6 +92,9 @@ fun MatchHistoryScreen(
     val selectedMatchIds by viewModel.selectedMatchIds.collectAsState()
     val isSelectionMode = selectedMatchIds.isNotEmpty()
     val isAdmin by viewModel.isAdmin.collectAsState()
+    // Admin: 0 = every match from every phone (default), 1 = only what is on this phone.
+    var adminTab by rememberSaveable { mutableStateOf(0) }
+    val showAllPhones = isAdmin && adminTab == 0 && !isSelectionMode
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     // Single match awaiting delete confirmation (Admin's per-match delete button).
     var matchToDelete by remember { mutableStateOf<MatchEntity?>(null) }
@@ -172,10 +180,10 @@ fun MatchHistoryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showDatePicker = true }) {
+                    if (!showAllPhones) IconButton(onClick = { showDatePicker = true }) {
                         Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = "Filter by date")
                     }
-                    if (matches.isNotEmpty()) {
+                    if (matches.isNotEmpty() && !showAllPhones) {
                         TextButton(onClick = { viewModel.selectAll() }) {
                             Text("Select")
                         }
@@ -184,9 +192,16 @@ fun MatchHistoryScreen(
             )
         }
 
+        if (isAdmin && !isSelectionMode) {
+            TabRow(selectedTabIndex = adminTab) {
+                Tab(selected = adminTab == 0, onClick = { adminTab = 0 }, text = { Text("All phones") })
+                Tab(selected = adminTab == 1, onClick = { adminTab = 1 }, text = { Text("This phone") })
+            }
+        }
+
         // req #3: shows which date is currently filtering the list, with a quick way to
         // clear it and go back to the full history.
-        selectedDateMillis?.let { millis ->
+        selectedDateMillis?.takeIf { !showAllPhones }?.let { millis ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -209,7 +224,9 @@ fun MatchHistoryScreen(
             }
         }
 
-        if (matches.isEmpty()) {
+        if (showAllPhones) {
+            allPhonesContent()
+        } else if (matches.isEmpty()) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -474,7 +491,7 @@ private fun MatchHistoryCard(
                     }
                 ) {
                     Text(
-                        text = if (isRoomMatch) "Room Match" else "Local Match",
+                        text = if (isRoomMatch) "Shared Match" else "Local Match",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isRoomMatch) {

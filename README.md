@@ -134,6 +134,23 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Wickets name the fielder** — the Wicket dialog asks who took the catch, did the stumping or
+  made the run-out (2nd fielder optional). Scorecards show `c Sam b Kumar`, `c & b Kumar`,
+  `st Ravi b Kumar`, `run out (Sam/Ravi)`. Catches, stumpings and run-outs count in Player Stats.
+- **Player Profiles** — Home tile, or tap a player in Player Stats / Rankings: photo, personal
+  details and career numbers. Admin adds/edits/deletes any profile, Manager adds/edits any
+  profile, a User adds/edits only their own. Career numbers come from the matches on the phone.
+- **All phones (Admin)** — Match History has an "All phones" tab with every match from every
+  phone, who entered it, full scorecards, "Save to this phone" and Delete.
+- **Mandatory login** — name, mobile number and email are required. New numbers join as User;
+  existing Managers and Admins keep their role. A removed member stays removed until re-added.
+- **Score from this phone** — if the scoring phone dies, open the match on any other phone (Live
+  Match, or Match History) and tap *Score from this phone*. See SYNC_SETUP.md.
+- **Room is now called Shared Match** on the Home button and in the app's texts.
+- **Row ids are unique across phones** (`data/UniqueId.kt`) — joining a shared match can no longer
+  overwrite one of this phone's own older matches that had the same number. (DB v10.)
+- **Redeploy `firestore.rules`** — new collections `player_profiles`, `player_photos`,
+  `match_index`, `match_archive`.
 - **Dashboard** — new Home tile next to Share Data. All-time numbers across every match, drawn
   as bar graphs: wins/losses per team, head-to-head, most runs and most wickets by team, 4s and 6s
   per team, per-team records (most 4s, most 6s, highest innings score, highest overall score), and
@@ -167,8 +184,8 @@ much larger project)
 
 ## Team Sharing (Share Data page)
 Home → **Share Data**.
-- **First launch** asks for name, mobile number and Gmail (can be skipped, and edited later
-  under Share Data → Edit profile).
+- **Login** (first launch) needs name, mobile number and Gmail; edit them later under Share Data →
+  Edit profile. The number joins the team as User unless it already has a role.
 - **Admin login**: username `root`, password `root` (stored as SHA-256 in
   `data/UserProfileStore.kt` — change both hashes before sharing the app widely).
 - **Roles by mobile number**

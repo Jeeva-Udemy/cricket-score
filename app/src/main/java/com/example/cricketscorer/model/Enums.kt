@@ -33,7 +33,10 @@ enum class WicketType {
     LBW,
     RUN_OUT,
     STUMPED,
-    HIT_WICKET
+    HIT_WICKET;
+
+    /** Someone in the field took part, not only the bowler: catcher, keeper or run-out fielder. */
+    val needsFielder: Boolean get() = this == CAUGHT || this == STUMPED || this == RUN_OUT
 }
 
 /**

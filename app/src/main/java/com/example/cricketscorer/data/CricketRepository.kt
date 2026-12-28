@@ -9,10 +9,12 @@ import kotlinx.coroutines.flow.Flow
 class CricketRepository(private val dao: CricketDao) {
 
     // Matches
-    suspend fun createMatch(match: MatchEntity): Long = dao.insertMatch(match)
+    suspend fun createMatch(match: MatchEntity): Long =
+        dao.insertMatch(if (match.matchId == 0L) match.copy(matchId = UniqueId.next()) else match)
     suspend fun updateMatch(match: MatchEntity) = dao.updateMatch(match)
     fun observeMatch(matchId: Long): Flow<MatchEntity?> = dao.observeMatch(matchId)
     suspend fun getMatch(matchId: Long): MatchEntity? = dao.getMatch(matchId)
+    suspend fun getMatchesCreatedAt(createdAt: Long): List<MatchEntity> = dao.getMatchesCreatedAt(createdAt)
     fun observeAllMatches(): Flow<List<MatchEntity>> = dao.observeAllMatches()
 
     /** Rooms: every match ever played inside room [roomCode] (see [CricketDao.observeMatchesForShareCode]). */
@@ -30,7 +32,8 @@ class CricketRepository(private val dao: CricketDao) {
     }
 
     // Innings
-    suspend fun createInnings(innings: InningsEntity): Long = dao.insertInnings(innings)
+    suspend fun createInnings(innings: InningsEntity): Long =
+        dao.insertInnings(if (innings.inningsId == 0L) innings.copy(inningsId = UniqueId.next()) else innings)
     suspend fun updateInnings(innings: InningsEntity) = dao.updateInnings(innings)
     fun observeInnings(inningsId: Long): Flow<InningsEntity?> = dao.observeInnings(inningsId)
     suspend fun getInnings(inningsId: Long): InningsEntity? = dao.getInnings(inningsId)
@@ -114,14 +117,16 @@ class CricketRepository(private val dao: CricketDao) {
     suspend fun applyMatchSnapshot(snapshot: BackupSnapshot) = dao.applyLiveMatchSnapshot(snapshot)
 
     // Squads
-    suspend fun createSquad(squad: SquadEntity): Long = dao.insertSquad(squad)
+    suspend fun createSquad(squad: SquadEntity): Long =
+        dao.insertSquad(if (squad.squadId == 0L) squad.copy(squadId = UniqueId.next()) else squad)
     suspend fun updateSquad(squad: SquadEntity) = dao.updateSquad(squad)
     suspend fun deleteSquad(squadId: Long) = dao.deleteSquad(squadId)
     fun observeAllSquads(): Flow<List<SquadEntity>> = dao.observeAllSquads()
     suspend fun getSquad(squadId: Long): SquadEntity? = dao.getSquad(squadId)
 
     // Players
-    suspend fun addPlayer(player: PlayerEntity): Long = dao.insertPlayer(player)
+    suspend fun addPlayer(player: PlayerEntity): Long =
+        dao.insertPlayer(if (player.playerId == 0L) player.copy(playerId = UniqueId.next()) else player)
     suspend fun updatePlayer(player: PlayerEntity) = dao.updatePlayer(player)
     suspend fun deletePlayer(playerId: Long) = dao.deletePlayer(playerId)
     fun observePlayersForSquad(squadId: Long): Flow<List<PlayerEntity>> = dao.observePlayersForSquad(squadId)

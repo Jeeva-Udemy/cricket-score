@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#2f22a8">
+<title>Wickt · Live Cricket Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;
+--bg:#f4f5fb;--card:#fff;--ink:#161b45;--mut:#5a6491;--line:#e3e6f3;--hov:#f1f2fb;
+--acc:#2f22a8;--acc-d:#241a8c;--nav:#2f22a8;
+--live:#e5383b;--g:#12b76a;--gt:#067647;--amber:#f5a524;--six:#7c3aed;--slate:#94a3b8;
+--bi:#fff;--bm:#c4c0f5;--errbg:#fde8e8;--errfg:#7a1115;
+--r:16px;--sh:0 1px 2px rgba(22,27,69,.06),0 8px 24px rgba(22,27,69,.07);
+--disp:"Barlow Condensed",Lato,system-ui,sans-serif}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Lato,system-ui,sans-serif;min-height:100vh;display:grid;grid-template-columns:1fr;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px));-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:Lato,sans-serif;font-weight:700;margin:0;letter-spacing:.2px}
+.num{font-family:var(--disp);font-weight:700;font-variant-numeric:tabular-nums}
+
+/* navigation */
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;background:var(--nav);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:5}
+nav button{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:#d6d3fa;font:700 12px Lato,sans-serif;padding:8px 4px;min-height:52px;border-radius:14px;cursor:pointer;transition:background .15s,color .15s}
+nav button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-selected=true]{background:rgba(255,255,255,.18);color:#fff}
+nav button:focus-visible{outline-color:#fff;outline-offset:-3px}
+nav .pip{position:absolute;top:8px;left:calc(50% + 9px);width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 2px var(--nav);animation:p 1.4s infinite}
+nav .pip[hidden]{display:none}
+nav .brand{display:none;color:#fff;align-items:center;gap:10px}
+nav .brand:before{content:"";width:26px;height:26px;border-radius:50%;border:5px solid var(--live)}
+main{padding:calc(16px + env(safe-area-inset-top,0px)) 16px 24px;max-width:1100px;width:100%;min-width:0;margin:0 auto}
+header.top{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 14px;flex-wrap:wrap;gap:6px}
+header.top h1{font:700 30px/1.1 var(--disp);letter-spacing:.3px;color:var(--ink)}
+header.top small{color:var(--mut)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+section{display:none}section.on{display:block}
+
+/* cards */
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.card{background:var(--card);box-shadow:var(--sh);border-radius:var(--r);padding:16px}
+.card h3{font:700 24px/1.2 var(--disp);letter-spacing:.2px;color:var(--ink);margin-bottom:8px}
+
+/* live scoreboard */
+.board{background:linear-gradient(135deg,#3a2dc0,#1c1370);box-shadow:0 10px 26px rgba(36,26,140,.3);color:var(--bi);border-radius:var(--r);padding:16px;cursor:pointer;border:0;text-align:left;width:100%;font:inherit;transition:transform .15s,box-shadow .15s}
+.board:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(36,26,140,.38)}
+.board.flash{animation:fl .9s ease-out}
+@keyframes fl{0%{box-shadow:0 0 0 0 rgba(245,165,36,.85)}100%{box-shadow:0 0 0 16px rgba(245,165,36,0)}}
+.board .tag{display:flex;justify-content:space-between;color:var(--bm);font-size:13px;margin-bottom:6px}
+.livedot{color:#ff8a8f;font-weight:700}
+.livedot:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff4d55;margin-right:6px;animation:p 1.4s infinite}
+@keyframes p{50%{opacity:.25}}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.board .row{padding:3px 0}
+.board .tm{font:700 24px var(--disp);letter-spacing:.3px}
+.board .sc{font-size:46px;line-height:1}
+.board .ov{color:var(--bm);font-size:14px;margin-left:6px}
+.board .who{color:var(--bm);font-size:14px;margin-top:8px}
+.board .who b{color:var(--bi);font-weight:700}
+.balls{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.ball{min-width:30px;height:30px;border-radius:15px;border:1px solid var(--bm);display:grid;place-items:center;font-size:13px;font-weight:700;padding:0 5px}
+.ball.w{background:var(--live);border-color:var(--live);color:#fff}
+.ball.b4{background:var(--g);border-color:var(--g);color:#fff}
+.ball.b6{background:var(--six);border-color:#b79cff;color:#fff}
+.ball.x{background:var(--amber);border-color:var(--amber);color:#1b1b1b}
+.ball.d{opacity:.55}
+
+/* empty + skeleton */
+.empty{color:var(--mut);padding:30px 8px;text-align:center}
+.empty svg{display:block;width:64px;height:64px;margin:0 auto 10px}
+.empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:2px}
+.sk{border-radius:12px;background:linear-gradient(90deg,rgba(124,134,173,.15) 25%,rgba(124,134,173,.30) 50%,rgba(124,134,173,.15) 75%);background-size:200% 100%;animation:sh 1.3s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+
+/* history */
+.day{margin-bottom:10px;background:var(--card);box-shadow:var(--sh);border-radius:var(--r);overflow:hidden}
+.day>button{all:unset;box-sizing:border-box;width:100%;display:flex;justify-content:space-between;padding:14px 16px;cursor:pointer;font-weight:700}
+.day>button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+.day .ms{display:none;border-top:1px solid var(--line)}.day.open .ms{display:block}
+.m{all:unset;box-sizing:border-box;display:block;width:100%;padding:12px 16px;cursor:pointer;border-bottom:1px solid var(--line);border-left:4px solid var(--slate)}
+.m.wa{border-left-color:var(--g)}.m.t{border-left-color:var(--amber)}
+.m:last-child{border-bottom:0}
+.m:hover{background:var(--hov)}
+.m:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+.m small{color:var(--mut)}
+.m small.res{color:var(--gt);font-weight:700}
+
+/* admin */
+.mw{position:relative;border-bottom:1px solid var(--line)}.mw:last-child{border-bottom:0}
+.mw .m{border-bottom:0;padding-right:96px}
+.del{position:absolute;top:50%;right:12px;transform:translateY(-50%);font:700 13px Lato,sans-serif;min-height:36px;padding:6px 12px;border-radius:10px;border:1px solid #f2b8b5;background:#fff;color:var(--live);cursor:pointer}
+.del:hover{background:var(--errbg)}
+.btn.adm[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.fld{display:grid;gap:10px}.fld input{font:inherit;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.fld .msg{color:var(--live);min-height:1.2em}
+
+/* dashboard */
+.bar{display:grid;grid-template-columns:minmax(90px,35%) 1fr 36px;gap:8px;align-items:center;margin:7px 0;font-size:15px}
+.bar i{display:block;height:10px;border-radius:5px;background:var(--c,var(--acc));min-width:3px}
+.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:14px}
+.tile .num{font-size:48px;line-height:1;color:var(--acc)}
+.tile small{color:var(--mut)}
+.seg.days{display:flex;overflow-x:auto;padding:2px 2px 6px;margin-bottom:12px;scrollbar-width:thin}
+.seg.days button{flex:none;white-space:nowrap}
+
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:700;font-size:13px}
+.scroll{overflow-x:auto}
+.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;background:var(--card);z-index:1}
+.card tr:hover td{background:var(--hov)}
+.no{color:var(--gt);font-weight:700}.out{color:var(--mut)}
+#rankT th:nth-child(1),#rankT td:nth-child(1){width:44px;min-width:44px;max-width:44px;padding-left:4px;padding-right:4px;text-align:center}
+#rankT th:nth-child(2),#rankT td:nth-child(2){position:sticky;left:44px;background:var(--card);z-index:1;text-align:left}
+#rankT .hl{font-weight:900;color:var(--ink)}
+#rankT th.hl{color:var(--acc)}
+.rk{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;font-weight:700;font-size:13px}
+.rk.r1{background:var(--amber);color:#1b1b1b}
+
+/* controls */
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+input[type=search],input[type=date]{font:inherit;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.seg{display:inline-flex;gap:6px}
+.seg button,.btn{font:700 14px Lato,sans-serif;min-height:44px;padding:9px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;border-radius:12px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.res{color:var(--gt);font-weight:700}
+.err{background:var(--errbg);color:var(--errfg);border-radius:12px;padding:12px;margin-bottom:12px}
+
+/* dialog */
+dialog{border:0;border-radius:var(--r);padding:0;width:min(780px,96vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+dialog[open]{animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+dialog::backdrop{background:rgba(8,10,40,.6)}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+.dh h2{font:700 24px/1.2 var(--disp);letter-spacing:.3px}
+.x{flex:none;width:40px;height:40px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.x svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.db{padding:14px 16px calc(20px + env(safe-area-inset-bottom,0px));display:grid;gap:14px}
+@media(max-width:600px){dialog{width:100vw;max-width:100vw;max-height:94vh;margin:auto 0 0;border-radius:20px 20px 0 0}}
+
+@media(prefers-reduced-motion:reduce){
+.livedot:before,nav .pip,.sk,.board.flash,dialog[open]{animation:none}
+.board{transition:none}.board:hover{transform:none}}
+
+@media(min-width:900px){
+body{grid-template-columns:220px 1fr;padding-bottom:0}
+nav{position:sticky;top:0;height:100vh;flex-direction:column;padding:22px 0 22px 14px;gap:6px}
+nav .brand{display:flex;font:700 36px var(--disp);letter-spacing:.5px;padding:0 10px 22px}
+nav button{flex:none;flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;min-height:0;padding:12px 16px;border-radius:12px 0 0 12px}
+nav button[aria-selected=true]{background:var(--bg);color:var(--acc)}
+nav .pip{position:static;margin-left:auto;box-shadow:none}
+main{padding:28px 32px}}
+</style>
+</head>
+<body>
+<nav role="tablist" aria-label="Sections">
+<div class="brand">Wickt</div>
+<button role="tab" data-t="live" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg><span>Live</span><i class="pip" id="livePip" hidden></i></button>
+<button role="tab" data-t="hist" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>History</span></button>
+<button role="tab" data-t="dash" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Dashboard</span></button>
+<button role="tab" data-t="rank" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Players</span></button>
+</nav>
+<main>
+<header class="top"><h1 id="ttl">Live Matches</h1><small id="sync"></small></header>
+<div id="err"></div>
+<section id="live" class="on"><div class="grid" id="liveList"><div class="sk" style="height:210px"></div></div></section>
+<section id="hist">
+<div class="tools"><input type="date" id="dateF" aria-label="Filter by date"><button class="btn" id="clr">All dates</button><button class="btn" id="ref">Refresh</button><button class="btn adm" id="adm" aria-pressed="false">Admin</button></div>
+<div id="histList"><div class="sk" style="height:54px;margin-bottom:10px"></div><div class="sk" style="height:54px;margin-bottom:10px"></div><div class="sk" style="height:54px"></div></div></section>
+<section id="dash"><div id="dashBody"><div class="tiles"><div class="sk" style="height:88px"></div><div class="sk" style="height:88px"></div><div class="sk" style="height:88px"></div><div class="sk" style="height:88px"></div></div></div></section>
+<section id="rank">
+<div class="tools"><input type="search" id="q" placeholder="Search player or team" aria-label="Search players">
+<span class="seg"><button data-s="r" aria-pressed="true">Batting</button><button data-s="w" aria-pressed="false">Bowling</button><button data-s="a" aria-pressed="false">All-rounders</button><button data-s="p" aria-pressed="false">Best Performance</button></span></div>
+<div id="rankNote" class="mut" style="display:none;color:var(--mut);font-size:13px;margin:0 2px 10px"></div>
+<div class="grid" id="rankRec" style="margin-bottom:14px"></div>
+<div class="card scroll" id="rankCard"><div class="sk" id="rankSk" style="height:220px"></div><table id="rankT"></table></div></section>
+</main>
+<dialog id="dlg"><div class="dh"><h2 id="dT">Match</h2><button class="x" id="dX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="db" id="dB"></div></dialog>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore,collection,doc,onSnapshot,getDocs,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ====== 1. PASTE YOUR WEB API KEY HERE (Firebase console > Project settings > Your apps > Web app) ====== */
+const CONFIG={apiKey:"AIzaSyDYemXTio9FnykZWHl27tKVTi7qAMf3wBk",authDomain:"cricketscorer-beefb.firebaseapp.com",projectId:"cricketscorer-beefb",appId:"1:44551669335:android:9994862be93d71c2ac4512"};
+/* =========================================================================================================== */
+
+const db=getFirestore(initializeApp(CONFIG));
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const overs=b=>Math.floor(b/6)+"."+b%6;
+/* same rules as the app's PlayerIdentity: trim + collapse inner spaces, compare ignoring case */
+const clean=s=>String(s??"").trim().replace(/\s+/g," ");
+const kp=s=>clean(s).toLowerCase();
+const key=(n,t)=>kp(n)+"|"+kp(t);
+/* port of the app's PlayerMergeResolver: latest merge per source wins, follows chains
+   (A->B, B->C gives A->C) and stops on cycles / self-merges ("Elango"->"Elango") */
+function resolver(list){
+  const by=new Map();
+  [...list].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).forEach(m=>by.set(key(m.fromName,m.fromTeam),m));
+  return (n,t)=>{
+    let cn=clean(n),ct=clean(t);const seen=new Set([key(cn,ct)]);
+    for(let i=0;i<32;i++){const m=by.get(key(cn,ct));if(!m)break;cn=clean(m.toName);ct=clean(m.toTeam);const k=key(cn,ct);if(seen.has(k))break;seen.add(k)}
+    return {n:cn,t:ct};
+  };
+}
+const fail=e=>{
+  $$(".sk").forEach(x=>x.remove());
+  if($("#dlg").open&&!$("#dB").children.length)$("#dB").innerHTML='<div class="empty">Could not load this scorecard.</div>';
+  $("#err").innerHTML='<div class="err">Could not load data: '+esc(e.message||e)+'</div>'};
+const skel=()=>'<div class="sk" style="height:70px"></div><div class="sk" style="height:220px"></div><div class="sk" style="height:160px"></div>';
+const LIVE_MS=12*3600*1000;
+let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null;
+
+/* ---------- tabs ---------- */
+const titles={live:"Live Matches",hist:"Match History",dash:"Dashboard",rank:"Players"};
+$$("nav [data-t]").forEach(b=>b.onclick=()=>{
+  $$("nav [data-t]").forEach(x=>x.setAttribute("aria-selected",x===b));
+  $$("section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.t));
+  $("#ttl").textContent=titles[b.dataset.t];
+});
+
+/* ---------- parsing ---------- */
+function fromPayload(p){
+  return (p.matches||[]).map(m=>{
+    const inns=(p.innings||[]).filter(i=>i.matchId===m.matchId).sort((a,b)=>a.inningsNumber-b.inningsNumber);
+    const ids=new Set(inns.map(i=>i.inningsId));
+    const balls=(p.ballEvents||[]).filter(b=>ids.has(b.inningsId)).sort((a,b)=>a.ballId-b.ballId);
+    return {m,inns,balls};
+  });
+}
+
+/* ---------- scorecard ---------- */
+const WL={BOWLED:"bowled",CAUGHT:"caught",LBW:"lbw",RUN_OUT:"run out",STUMPED:"stumped",HIT_WICKET:"hit wicket"};
+function card(inn,balls){
+  const bat=new Map(),bowl=new Map();
+  const B=n=>{if(!bat.has(n))bat.set(n,{n,r:0,b:0,f:0,s:0,out:""});return bat.get(n)};
+  const W=n=>{if(!bowl.has(n))bowl.set(n,{n,b:0,r:0,w:0});return bowl.get(n)};
+  for(const x of balls.filter(x=>x.inningsId===inn.inningsId)){
+    const e=x.extraType; if(e==="PENALTY")continue;
+    const hit=e==="NONE"||e==="NO_BALL", st=B(x.strikerName||"Batsman "+x.strikerBatsmanNumber), bw=W(x.bowlerName||"Bowler");
+    if(e!=="WIDE")st.b++;
+    if(hit){st.r+=x.runsScored;if(!x.isOverthrow){if(x.runsScored===4)st.f++;if(x.runsScored===6)st.s++}}
+    if(e==="NONE"||e==="NO_BALL"||e==="WIDE")bw.r+=x.runsScored+x.extraRuns;
+    if(e!=="WIDE"&&e!=="NO_BALL")bw.b++;
+    if(x.isWicket){
+      const o=B(x.dismissedPlayerName||x.strikerName),t=x.wicketType;
+      o.out=(WL[t]||"out")+(t!=="RUN_OUT"?" b "+(x.bowlerName||""):"");
+      if(t!=="RUN_OUT")bw.w++;
+    }
+  }
+  if(inn.totalRuns>0||bat.size){[inn.strikerName,inn.nonStrikerName].forEach(n=>{if(n&&!inn.isCompleted||n&&bat.size)B(n)})}
+  const ex=inn.wideRuns+inn.noBallRuns+inn.byeRuns+inn.legByeRuns+inn.penaltyRuns;
+  const bt=[...bat.values()].map(p=>`<tr><td>${esc(p.n)}<br><small class="${p.out?"out":"no"}">${esc(p.out||"not out")}</small></td><td><b>${p.r}</b></td><td>${p.b}</td><td>${p.f}</td><td>${p.s}</td><td>${p.b?(p.r*100/p.b).toFixed(0):"-"}</td></tr>`).join("");
+  const bo=[...bowl.values()].map(p=>`<tr><td>${esc(p.n)}</td><td>${overs(p.b)}</td><td>${p.r}</td><td><b>${p.w}</b></td><td>${p.b?(p.r*6/p.b).toFixed(1):"-"}</td></tr>`).join("");
+  return `<div class="card"><div class="row"><h3>${esc(inn.battingTeam)}${inn.isSuperOver?" (Super Over)":""}</h3><h3>${inn.totalRuns}/${inn.wickets} <small style="font-weight:500;color:var(--mut)">(${inn.completedOvers}.${inn.ballsThisOver} ov)</small></h3></div>
+  <div class="scroll"><table><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr>${bt}</table></div>
+  <p style="color:var(--mut);margin:8px 0">Extras ${ex} (wd ${inn.wideRuns}, nb ${inn.noBallRuns}, b ${inn.byeRuns}, lb ${inn.legByeRuns}${inn.penaltyRuns?", pen "+inn.penaltyRuns:""})</p>
+  <div class="scroll"><table><tr><th>Bowler</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr>${bo}</table></div></div>`;
+}
+function matchHTML(x){
+  const {m,inns,balls}=x;
+  return `<div class="res">${esc(m.resultSummary||(m.isCompleted?"Completed":"In progress"))}</div>
+  <small style="color:var(--mut)">${new Date(m.createdAt).toLocaleString()} · ${m.totalOvers} overs · Toss: ${esc(m.tossWinnerTeam)} chose to ${esc(String(m.tossDecision).toLowerCase())}</small>`+inns.map(i=>card(i,balls)).join("");
+}
+function openDialog(title,html){$("#dT").textContent=title;$("#dB").innerHTML=html;if(!$("#dlg").open)$("#dlg").showModal()}
+$("#dX").onclick=()=>$("#dlg").close();
+$("#dlg").addEventListener("close",()=>{if(unsubDetail){unsubDetail();unsubDetail=null}});
+
+/* ---------- live ---------- */
+function ballChip(b){
+  const s=String(b),u=s.toUpperCase();let c="";
+  if(u==="W")c="w";else if(u==="4")c="b4";else if(u==="6")c="b6";
+  else if(u==="0"||u==="."||u==="•")c="d";else if(/WD|NB/.test(u))c="x";
+  return `<span class="ball ${c}">${esc(s)}</span>`}
+function ago(ms){const s=Math.max(0,(Date.now()-ms)/1000|0);return s<60?"just now":s<3600?(s/60|0)+" min ago":(s/3600|0)+" h ago"}
+const EMPTY='<div class="empty"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="var(--slate)"/><path d="M21 9c9 11 9 35 0 46M43 9c-9 11-9 35 0 46" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="4 4"/></svg><b>No live match right now</b>This page updates by itself when scoring starts.</div>';
+const lastScore=new Map();
+function pace(d){
+  const ins=d.innings||[],c=ins[ins.length-1];
+  if(!c||c.superOver)return"";
+  const [o,b]=String(c.overs).split(".").map(Number),balls=(o||0)*6+(b||0),runs=Number(c.runs)||0;
+  if(!balls)return"";
+  const crr=(runs*6/balls).toFixed(2),left=(Number(d.totalOvers)||0)*6-balls,need=(Number(d.target)||0)-runs;
+  if(d.target&&need>0&&left>0)return `<div class="who">Need <b>${need}</b> from <b>${left}</b> balls · CRR ${crr} · RRR <b>${(need*6/left).toFixed(2)}</b></div>`;
+  return `<div class="who">CRR <b>${crr}</b></div>`;
+}
+function renderLive(){
+  const now=Date.now();
+  const list=liveDocs.filter(d=>!d.isCompleted&&now-d.ms<LIVE_MS).sort((a,b)=>b.ms-a.ms);
+  $("#livePip").hidden=!list.length;
+  $("#liveList").innerHTML=list.length?list.map(d=>{
+    const rows=(d.innings||[]).map(i=>`<div class="row"><span class="tm">${esc(i.team)}${i.superOver?" (SO)":""}</span><span><span class="num sc">${i.runs}/${i.wickets}</span><span class="ov">${esc(i.overs)} ov</span></span></div>`).join("")||`<div class="row"><span class="tm">${esc(d.teamA)} v ${esc(d.teamB)}</span></div>`;
+    return `<button class="board" data-c="${esc(d.id)}"><div class="tag"><span class="livedot">LIVE</span><span>${d.totalOvers} overs · ${ago(d.ms)}</span></div>${rows}
+    ${d.target?`<div class="who">Target <b>${d.target}</b></div>`:""}
+    ${pace(d)}
+    <div class="who">${d.striker?`<b>${esc(d.striker)}*</b> &amp; ${esc(d.nonStriker)} · `:""}${d.bowler?`bowling <b>${esc(d.bowler)}</b>`:""}</div>
+    <div class="balls">${(d.recentBalls||[]).map(ballChip).join("")}</div></button>`}).join(""):EMPTY;
+  $$("#liveList .board").forEach(b=>b.onclick=()=>openLive(b.dataset.c));
+  list.forEach(d=>{
+    const k=(d.innings||[]).map(i=>i.runs+"/"+i.wickets).join();
+    if(lastScore.has(d.id)&&lastScore.get(d.id)!==k){const el=$(`#liveList .board[data-c="${CSS.escape(d.id)}"]`);if(el)el.classList.add("flash")}
+    lastScore.set(d.id,k);
+  });
+}
+function openLive(code){
+  openDialog("Live scorecard",skel());
+  unsubDetail=onSnapshot(doc(db,"liveMatches",code),s=>{
+    if(!s.exists()||!s.data().payload){$("#dB").innerHTML='<div class="empty">Scorecard not available.</div>';return}
+    const x=fromPayload(JSON.parse(s.data().payload))[0];
+    if(x){$("#dT").textContent=x.m.teamAName+" v "+x.m.teamBName;$("#dB").innerHTML=matchHTML(x)}
+  },fail);
+}
+onSnapshot(collection(db,"live_scores"),snap=>{
+  liveDocs=snap.docs.map(d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}});
+  $("#sync").textContent="Updated "+new Date().toLocaleTimeString();renderLive();
+},fail);
+setInterval(renderLive,30000);
+
+/* ---------- history ---------- */
+const dayKey=ms=>{const d=new Date(ms);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+function winner(x){
+  const m=x.m;if(!m.isCompleted)return null;
+  const reg=x.inns.filter(i=>!i.isSuperOver),so=x.inns.filter(i=>i.isSuperOver);
+  const s=(l,t)=>l.filter(i=>i.battingTeam===t).reduce((a,i)=>a+i.totalRuns,0);
+  let a=s(reg,m.teamAName),b=s(reg,m.teamBName);
+  if(a===b&&so.length){a=s(so,m.teamAName);b=s(so,m.teamBName)}
+  return a===b?"T":a>b?"A":"B";
+}
+function scoreLine(x){return x.inns.filter(i=>!i.isSuperOver).map(i=>`${esc(i.battingTeam)} ${i.totalRuns}/${i.wickets}`).join(" · ")}
+function renderHist(){
+  const f=$("#dateF").value,days=new Map(),wasOpen=new Set($$("#histList .day.open").map(d=>d.dataset.k));
+  matches.filter(x=>!f||dayKey(x.m.createdAt)===f).sort((a,b)=>b.m.createdAt-a.m.createdAt)
+    .forEach(x=>{const k=dayKey(x.m.createdAt);if(!days.has(k))days.set(k,[]);days.get(k).push(x)});
+  $("#histList").innerHTML=days.size?[...days].map(([k,list])=>`<div class="day${f||wasOpen.has(k)?" open":""}" data-k="${k}"><button aria-expanded="${!!(f||wasOpen.has(k))}"><span>${new Date(k+"T00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span><span style="color:var(--mut)">${list.length} match${list.length>1?"es":""}</span></button><div class="ms">${list.map(x=>`<div class="mw"><button class="m ${({A:"wa",T:"t"})[winner(x)]||""}" data-i="${matches.indexOf(x)}"><b>${esc(x.m.teamAName)} v ${esc(x.m.teamBName)}</b><br><small>${scoreLine(x)}</small><br><small class="res">${esc(x.m.resultSummary||(x.m.isCompleted?"Completed":"In progress"))}</small></button>${isAdmin?`<button class="del" data-d="${matches.indexOf(x)}" aria-label="Delete match">Delete</button>`:""}</div>`).join("")}</div></div>`).join(""):'<div class="empty">No matches found.</div>';
+  $$("#histList .day>button").forEach(b=>b.onclick=()=>{const d=b.parentElement;d.classList.toggle("open");b.setAttribute("aria-expanded",d.classList.contains("open"))});
+  $$("#histList .m").forEach(b=>b.onclick=()=>{const x=matches[+b.dataset.i];openDialog(x.m.teamAName+" v "+x.m.teamBName,matchHTML(x))});
+  $$("#histList .del").forEach(b=>b.onclick=()=>deleteMatch(matches[+b.dataset.d]));
+}
+
+/* ---------- admin (client-side gate: same root login as the app; Firestore rules are what really allow writes) ---------- */
+const ADMIN_HASH="4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2";
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+let isAdmin=false;try{isAdmin=sessionStorage.getItem("wickt_admin")==="1"}catch(e){}
+function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";if(matches.length)renderHist()}
+$("#adm").onclick=()=>{
+  if(isAdmin){isAdmin=false;try{sessionStorage.removeItem("wickt_admin")}catch(e){}syncAdminUi();return}
+  openDialog("Admin login",`<div class="fld"><input id="aU" placeholder="Username" autocomplete="username" autocapitalize="off"><input id="aP" type="password" placeholder="Password" autocomplete="current-password"><div class="msg" id="aM" role="alert"></div><button class="btn" id="aGo">Log in</button></div>`);
+  const go=async()=>{
+    const u=$("#aU").value.trim(),p=$("#aP").value;
+    if(await sha(u)===ADMIN_HASH&&await sha(p)===ADMIN_HASH){
+      isAdmin=true;try{sessionStorage.setItem("wickt_admin","1")}catch(e){}
+      $("#dlg").close();syncAdminUi();
+    }else $("#aM").textContent="Wrong username or password.";
+  };
+  $("#aGo").onclick=go;$("#aP").onkeydown=e=>{if(e.key==="Enter")go()};$("#aU").focus();
+};
+async function deleteMatch(x){
+  if(!isAdmin||!x)return;
+  const name=x.m.teamAName+" v "+x.m.teamBName+" ("+new Date(x.m.createdAt).toLocaleString()+")";
+  if(!confirm("Delete "+name+" from the web dashboard?\n\nThis removes it from History, Dashboard and Players for everyone. It cannot be undone."))return;
+  const refs=x.refs||[];
+  try{
+    await Promise.all(refs.map(r=>deleteDoc(doc(db,r.col,r.id))));
+    matches=matches.filter(y=>y!==x);renderHist();renderStats();
+  }catch(e){fail(e)}
+}
+$("#dateF").onchange=renderHist;$("#clr").onclick=()=>{$("#dateF").value="";renderHist()};$("#ref").onclick=load;
+
+/* ---------- stats ---------- */
+function compute(list=matches){
+  const res=resolver(merges);
+  const T=new Map(),H=new Map(),P=new Map();
+  const team=n=>{const k=kp(n);if(!T.has(k))T.set(k,{name:clean(n),p:0,w:0,l:0,t:0,r:0,k:0,f:0,s:0});return T.get(k)};
+  /* a player = name + team after merges; every raw spelling and team is kept so the
+     Players table can show "Also: ..." and all teams, like the app's Rankings */
+  const pl=(n,t)=>{const q=res(n,t),k=key(q.n,q.t);
+    if(!P.has(k))P.set(k,{n:q.n,t:q.t,r:0,b:0,f:0,s:0,w:0,bb:0,br:0,m:new Set(),im:new Map(),bms:new Map(),names:new Map(),teams:new Map()});
+    const p=P.get(k),rn=clean(n),rt=clean(t);
+    if(rn&&kp(rn)!==kp(q.n))p.names.set(kp(rn),rn);
+    if(rt&&!p.teams.has(kp(rt)))p.teams.set(kp(rt),rt);
+    return p};
+  const ie=(p,id,i,mi)=>{let e=p.im.get(id);if(!e){e={r:0,b:0,out:false,opp:i.bowlingTeam,mi};p.im.set(id,e)}return e};
+  const bmx=(p,mi,i)=>{let e=p.bms.get(mi);if(!e){e={w:0,r:0,bb:0,opp:i.battingTeam};p.bms.set(mi,e)}return e};
+  let done=0;
+  const fig={bat:[],bowl:[]},TR=new Map();
+  const rec=n=>{const k=kp(n);if(!TR.has(k))TR.set(k,{name:clean(n),f:new Map(),s:new Map(),tot:new Map(),hi:null});return TR.get(k)};
+  const add=(m,k,v)=>{if(v>0)m.set(k,(m.get(k)||0)+v)};
+  list.forEach((x,mi)=>{
+    const reg=x.inns.filter(i=>!i.isSuperOver),so=x.inns.filter(i=>i.isSuperOver);
+    const A=x.m.teamAName,Bn=x.m.teamBName,sum=(l,t)=>l.filter(i=>i.battingTeam===t).reduce((a,i)=>a+i.totalRuns,0);
+    reg.forEach(i=>{const t=team(i.battingTeam);t.r+=i.totalRuns;team(i.bowlingTeam).k+=i.wickets});
+    for(const b of x.balls){
+      const i=reg.find(i=>i.inningsId===b.inningsId);if(!i)continue;
+      const e=b.extraType;if(e==="PENALTY")continue;
+      const st=pl(b.strikerName||"Batsman",i.battingTeam),bw=pl(b.bowlerName||"Bowler",i.bowlingTeam);
+      st.m.add(mi);bw.m.add(mi);
+      if(e!=="WIDE"){st.b++;ie(st,b.inningsId,i,mi).b++}
+      if(e==="NONE"||e==="NO_BALL"){st.r+=b.runsScored;ie(st,b.inningsId,i,mi).r+=b.runsScored;if(!b.isOverthrow){const t=team(i.battingTeam);if(b.runsScored===4){st.f++;t.f++}if(b.runsScored===6){st.s++;t.s++}}}
+      if(e==="NONE"||e==="NO_BALL"||e==="WIDE"){const c=(b.runsScored||0)+(b.extraRuns||0);bw.br+=c;bmx(bw,mi,i).r+=c}
+      if(e!=="WIDE"&&e!=="NO_BALL"){bw.bb++;bmx(bw,mi,i).bb++}
+      if(b.isWicket){
+        const o=pl(b.dismissedPlayerName||b.strikerName||"Batsman",i.battingTeam);o.m.add(mi);ie(o,b.inningsId,i,mi).out=true;
+        if(b.wicketType!=="RUN_OUT"){bw.w++;bmx(bw,mi,i).w++}
+      }
+    }
+    /* like the app: once an innings is over, the two batters left at the crease get an
+       innings too (an unbeaten 0* counts as an innings, not just players who faced a ball) */
+    reg.forEach(i=>{if(!(i.isCompleted||x.m.isCompleted))return;
+      [i.strikerName,i.nonStrikerName].forEach(n=>{if(!clean(n))return;const p=pl(n,i.battingTeam);p.m.add(mi);ie(p,i.inningsId,i,mi)})});
+    /* Best Batting / Bowling Figure and per-team records (same rules as the app's
+       OverallDashboardCalculator; Super Overs left out) */
+    reg.forEach(i=>{
+      const bs=x.balls.filter(b=>b.inningsId===i.inningsId&&b.extraType!=="PENALTY");
+      const bt=new Map(),bo=new Map(),r=rec(i.battingTeam);
+      const B=n=>{const q=res(n,i.battingTeam),k=key(q.n,q.t);if(!bt.has(k))bt.set(k,{q,r:0,b:0,f:0,s:0,out:false});return bt.get(k)};
+      bs.forEach(b=>{
+        const e=B(clean(b.strikerName)||"Batsman"),t=b.extraType;
+        if(t!=="WIDE")e.b++;
+        if(t==="NONE"||t==="NO_BALL"){e.r+=b.runsScored;if(!b.isOverthrow){if(b.runsScored===4)e.f++;if(b.runsScored===6)e.s++}}
+        if(b.isWicket)B(clean(b.dismissedPlayerName||b.strikerName)||"Batsman").out=true;
+        const bn=clean(b.bowlerName);if(!bn)return;
+        const q=res(bn,i.bowlingTeam),k=key(q.n,q.t);if(!bo.has(k))bo.set(k,{q,w:0,r:0,bb:0});const w=bo.get(k);
+        if(t==="NONE"||t==="WIDE"||t==="NO_BALL")w.r+=(b.runsScored||0)+(b.extraRuns||0);
+        if(t!=="WIDE"&&t!=="NO_BALL")w.bb++;
+        if(b.isWicket&&b.wicketType!=="RUN_OUT")w.w++;
+      });
+      const base={vs:i.bowlingTeam,at:x.m.createdAt,res:x.m.resultSummary||""};
+      bt.forEach(e=>{
+        if(e.r>0)fig.bat.push({...base,n:e.q.n,t:e.q.t,r:e.r,b:e.b,no:!e.out});
+        add(r.f,e.q.n,e.f);add(r.s,e.q.n,e.s);add(r.tot,e.q.n,e.r);
+        if(e.r>0&&(!r.hi||e.r>r.hi.r))r.hi={n:e.q.n,r:e.r,no:!e.out,vs:i.bowlingTeam};
+      });
+      bo.forEach(e=>{if(e.w>0)fig.bowl.push({...base,vs:i.battingTeam,n:e.q.n,t:e.q.t,w:e.w,r:e.r,bb:e.bb})});
+    });
+    if(!x.m.isCompleted)return;
+    done++;
+    /* like the app: a match ended inside its 1st innings is a no result, not a win/loss/tie */
+    if(reg.length<2)return;
+    let ra=sum(reg,A),rb=sum(reg,Bn);
+    if(ra===rb&&so.length){ra=sum(so,A);rb=sum(so,Bn)}
+    const ta=team(A),tb=team(Bn);ta.p++;tb.p++;
+    const hk=[A,Bn].map(s=>s.trim().toLowerCase()).sort().join("|");
+    if(!H.has(hk))H.set(hk,{a:A,b:Bn,p:0,wa:0,wb:0,t:0});
+    const h=H.get(hk);h.p++;
+    if(ra===rb){ta.t++;tb.t++;h.t++}
+    else{const aw=ra>rb;(aw?ta:tb).w++;(aw?tb:ta).l++;
+      if(h.a.trim().toLowerCase()===(aw?A:Bn).trim().toLowerCase())h.wa++;else h.wb++}
+  });
+  fig.bat.sort((a,b)=>b.r-a.r||a.b-b.b||b.no-a.no);
+  fig.bowl.sort((a,b)=>b.w-a.w||a.r-b.r||a.bb-b.bb);
+  const top1=m=>{let best=null;m.forEach((v,k)=>{if(!best||v>best.v)best={n:k,v}});return best};
+  const recs=[...TR.values()].map(t=>({name:t.name,f:top1(t.f),s:top1(t.s),tot:top1(t.tot),hi:t.hi}));
+  return {fig,recs,T:[...T.values()],H:[...H.values()],P:[...P.values()].map(p=>{
+    const ins=[...p.im.values()];let hs=0,hsNo=false,best=null,hsE=null;
+    ins.forEach(e=>{if(e.r>hs||(e.r===hs&&!e.out)){hs=e.r;hsNo=!e.out}if(!hsE||e.r>hsE.r||(e.r===hsE.r&&e.b<hsE.b))hsE=e});
+    p.bms.forEach(e=>{if(e.bb||e.r||e.w){if(!best||e.w>best.w||(e.w===best.w&&e.r<best.r))best=e}});
+    const tl=[clean(p.t),...[...p.teams.values()].filter(t=>kp(t)!==kp(p.t))].filter(Boolean);
+    return {...p,mat:p.m.size,inns:ins.length,hs,hsNo,hsE,dis:ins.filter(e=>e.out).length,best,tl,aka:[...p.names.values()]};
+  }),done};
+}
+const bars=(rows,c="var(--acc)")=>{const mx=Math.max(1,...rows.map(r=>r.v));return rows.map(r=>`<div class="bar"><span title="${esc(r.l)}">${esc(r.l)}</span><i style="width:${r.v/mx*100}%;--c:${c}"></i><b>${r.v}</b></div>`).join("")||'<div class="empty">No data yet.</div>'};
+/* Dashboard day filter, like the app's day chips: "All matches" or one match day (the team
+   plays one day a week, so each day is that week's games). null = all matches. */
+let dashDay=null;
+const dayLabel=k=>new Date(k+"T00:00").toLocaleDateString(undefined,{weekday:"short",day:"2-digit",month:"short",year:"numeric"});
+const fdate=ms=>new Date(ms).toLocaleDateString(undefined,{day:"2-digit",month:"short",year:"numeric"});
+function figRow(figure,who,detail,color){
+  return `<div class="row" style="padding:8px 0;align-items:center"><span style="min-width:0"><b>${esc(who)}</b><br><small style="color:var(--mut)">${esc(detail)}</small></span><span class="num" style="font-size:30px;color:${color};white-space:nowrap">${figure}</span></div>`}
+function recLine(label,val){return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><small style="color:var(--mut)">${label}</small><b style="text-align:right">${val?esc(val):"—"}</b></div>`}
+function renderStats(){
+  const days=new Map();matches.forEach(x=>{const k=dayKey(x.m.createdAt);days.set(k,(days.get(k)||0)+1)});
+  if(dashDay&&!days.has(dashDay))dashDay=null;
+  const list=dashDay?matches.filter(x=>dayKey(x.m.createdAt)===dashDay):matches;
+  const {T,H,P,done,fig,recs}=compute(list);
+  const pts=p=>p.r+p.f+2*p.s+20*p.w;
+  const top=(k,n=10)=>[...P].map(p=>({p,v:typeof k==="function"?k(p):p[k]})).filter(o=>o.v>0).sort((a,b)=>b.v-a.v).slice(0,n).map(({p,v})=>({l:p.n+" ("+p.tl.join(", ")+")",v}));
+  const tb=(k)=>[...T].sort((a,b)=>b[k]-a[k]).map(t=>({l:t.name,v:t[k]}));
+  const chips=`<div class="seg days" role="group" aria-label="Choose match day"><button data-day="" aria-pressed="${!dashDay}">All matches</button>${[...days].sort((a,b)=>b[0].localeCompare(a[0])).map(([k,n])=>`<button data-day="${k}" aria-pressed="${dashDay===k}">${dayLabel(k)} (${n})</button>`).join("")}</div>`;
+  const potd=top(pts,1)[0];
+  const bb=fig.bat[0],bw=fig.bowl[0];
+  const lead=(arr,unit)=>{const t=arr[0];return t&&t.v>0?`<div style="color:var(--acc);font-weight:700;margin-bottom:6px">🏆 ${esc(t.l)} — ${t.v} ${unit}</div>`:""};
+  $("#dashBody").innerHTML=chips+`<div class="tiles"><div class="card tile"><div class="num">${list.length}</div><small>Matches</small></div><div class="card tile"><div class="num">${done}</div><small>Completed</small></div><div class="card tile"><div class="num">${T.length}</div><small>Teams</small></div><div class="card tile"><div class="num">${P.length}</div><small>Players</small></div></div>
+  <div class="grid">
+  <div class="card"><h3>${dashDay?"Player of the day":"Best overall performer"}</h3>${potd?figRow(potd.v+' <small style="font:700 14px Lato;color:var(--mut)">pts</small>',potd.l,"1 per run, +1 per four, +2 per six, 20 per wicket","var(--acc)"):'<div class="empty">No data yet.</div>'}</div>
+  <div class="card"><h3>Best Batting Figure</h3><small style="color:var(--mut)">Highest innings by any player</small>${bb?figRow(bb.r+(bb.no?"*":"")+' <small style="font:700 14px Lato;color:var(--mut)">('+bb.b+')</small>',bb.n+" ("+bb.t+")","vs "+bb.vs+" · "+fdate(bb.at),"var(--g)"):'<div class="empty">No innings yet.</div>'}</div>
+  <div class="card"><h3>Best Bowling Figure</h3><small style="color:var(--mut)">Best spell by any player</small>${bw?figRow(bw.w+"/"+bw.r+' <small style="font:700 14px Lato;color:var(--mut)">('+overs(bw.bb)+' ov)</small>',bw.n+" ("+bw.t+")","vs "+bw.vs+" · "+fdate(bw.at),"var(--live)"):'<div class="empty">No wickets yet.</div>'}</div>
+  <div class="card"><h3>Wins</h3>${lead(tb("w"),"win(s)")}${bars(tb("w"),"var(--g)")}</div>
+  <div class="card"><h3>Losses</h3>${bars(tb("l"),"var(--slate)")}</div>
+  <div class="card"><h3>Head to head</h3>${H.length?H.map(h=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(h.a)} v ${esc(h.b)}</span><b>${h.wa}–${h.wb}${h.t?" ("+h.t+" tied)":""}</b></div>`).join(""):'<div class="empty">No completed matches.</div>'}</div>
+  <div class="card"><h3>Runs by team</h3>${lead(tb("r"),"runs")}${bars(tb("r"))}</div>
+  <div class="card"><h3>Wickets by team</h3>${lead(tb("k"),"wickets")}${bars(tb("k"),"var(--live)")}</div>
+  <div class="card"><h3>Fours by team</h3>${bars(tb("f"),"var(--g)")}</div>
+  <div class="card"><h3>Sixes by team</h3>${bars(tb("s"),"var(--six)")}</div>
+  <div class="card"><h3>Top 10 overall performers</h3><small style="color:var(--mut)">Points: 1 per run, +1 per four, +2 per six, 20 per wicket</small>${bars(top(pts),"var(--amber)")}</div>
+  <div class="card"><h3>Top 10 run scorers</h3>${bars(top("r"))}</div>
+  <div class="card"><h3>Top 10 wicket takers</h3>${bars(top("w"),"var(--live)")}</div>
+  ${recs.sort((a,b)=>a.name.localeCompare(b.name)).map(t=>`<div class="card"><h3>${esc(t.name)}</h3>
+    ${recLine("Most 4s",t.f&&t.f.n+" ("+t.f.v+")")}${recLine("Most 6s",t.s&&t.s.n+" ("+t.s.v+")")}
+    ${recLine("Highest score in an innings",t.hi&&t.hi.n+" "+t.hi.r+(t.hi.no?"*":"")+" vs "+t.hi.vs)}
+    ${recLine("Highest overall score",t.tot&&t.tot.n+" ("+t.tot.v+" runs)")}</div>`).join("")}
+  </div>`;
+  $$("#dashBody .days button").forEach(b=>b.onclick=()=>{dashDay=b.dataset.day||null;renderStats()});
+  const on=$("#dashBody .days [aria-pressed=true]");if(on&&dashDay)on.scrollIntoView({block:"nearest",inline:"nearest"});
+  /* Players tab always covers every match */
+  renderRank(dashDay?compute(matches).P:P);
+}
+function renderRank(P=compute().P){
+  const sk=$("#rankSk");if(sk)sk.remove();
+  const q=$("#q").value.trim().toLowerCase(),bat=sortBy==="r",all=sortBy==="a",perf=sortBy==="p";
+  const econ=p=>p.bb?p.br/p.bb:99;
+  /* all-rounder index: 1 run = 1 pt, 1 wicket = 20 pts (only players who have both batted and bowled qualify) */
+  const apts=p=>p.r+20*p.w;
+  const bavg=p=>p.dis?(p.r/p.dis).toFixed(1):"-",bsr=p=>p.b?(p.r*100/p.b).toFixed(0):"-";
+  const wavg=p=>p.w?(p.br/p.w).toFixed(1):"-",ec=p=>p.bb?(p.br*6/p.bb).toFixed(1):"-";
+  /* [label, value, highlighted] */
+  const cols=all
+    ?[["Mat",p=>p.mat],["Runs",p=>p.r],["Wkts",p=>p.w],["Bat Avg",bavg],["SR",bsr],["Bowl Avg",wavg],["Econ",ec],["Pts",apts,1]]
+    :bat
+    ?[["Mat",p=>p.mat],["Inns",p=>p.inns],["Runs",p=>p.r,1],["Balls",p=>p.b],["HS",p=>p.hs+(p.hsNo?"*":"")],["Avg",bavg],["SR",bsr],["4s",p=>p.f],["6s",p=>p.s]]
+    :[["Mat",p=>p.mat],["Overs",p=>overs(p.bb)],["Runs",p=>p.br],["Wkts",p=>p.w,1],["Best",p=>p.best&&p.best.w?p.best.w+"/"+p.best.r:"-"],["Avg",wavg],["Econ",ec],["SR",p=>p.w?(p.bb/p.w).toFixed(0):"-"]];
+  const ok=p=>all?(p.inns>0&&p.bb>0):bat?p.inns>0:(p.bb>0||p.br>0);
+  const rows=P.filter(p=>ok(p)&&(!q||[p.n,...p.tl,...p.aka].join(" ").toLowerCase().includes(q)))
+    .sort(all?(a,b)=>apts(b)-apts(a)||b.w-a.w||b.r-a.r:bat?(a,b)=>b.r-a.r||a.b-b.b:(a,b)=>b.w-a.w||econ(a)-econ(b)).slice(0,100);
+  /* team records: highest individual score / best spell for every team (not affected by search) */
+  const tk=t=>String(t).trim().toLowerCase(),TM=new Map();
+  P.forEach(p=>{const k=tk(p.t);if(!TM.has(k))TM.set(k,{name:String(p.t).trim(),hs:null,bs:null});const r=TM.get(k);
+    if(p.hsE&&p.inns>0&&(!r.hs||p.hsE.r>r.hs.e.r||(p.hsE.r===r.hs.e.r&&p.hsE.b<r.hs.e.b)))r.hs={p,e:p.hsE};
+    if(p.best&&p.best.bb>0&&(!r.bs||p.best.w>r.bs.e.w||(p.best.w===r.bs.e.w&&p.best.r<r.bs.e.r)))r.bs={p,e:p.best}});
+  const tms=[...TM.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const recRow=(t,x,txt)=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);align-items:center"><span><b>${esc(t.name)}</b><br><small style="color:var(--mut)">${x?esc(x.p.n)+" · vs "+esc(x.e.opp):"-"}</small></span><span class="num" style="font-size:26px;color:var(--acc)">${x?txt(x.e):"-"}</span></div>`;
+  const hsCard=`<div class="card"><h3>Highest individual score</h3>${tms.map(t=>recRow(t,t.hs,e=>e.r+(e.out?"":"*")+' <small style="font:700 14px Lato;color:var(--mut)">('+e.b+'b)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
+  const bsCard=`<div class="card"><h3>Best bowling spell</h3>${tms.map(t=>recRow(t,t.bs,e=>e.w+"/"+e.r+' <small style="font:700 14px Lato;color:var(--mut)">('+overs(e.bb)+' ov)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
+  $("#rankRec").innerHTML=perf?hsCard+bsCard:"";
+  $("#rankCard").style.display=perf?"none":"";
+  $("#rankRec").style.display=perf?"":"none";
+  const note=$("#rankNote");
+  note.style.display=all||perf?"block":"none";
+  note.textContent=all?"All-rounders: players who have both batted and bowled. Ranked by Pts = runs + 20 × wickets.":perf?"Best single-match performances for each team: highest individual score and best bowling spell.":"";
+  $("#q").style.display=perf?"none":"";
+  $("#rankT").dataset.s=sortBy;
+  $("#rankT").innerHTML=`<tr><th>#</th><th>Player</th>${cols.map(c=>`<th class="${c[2]?"hl":""}">${c[0]}</th>`).join("")}</tr>`
+    +rows.map((p,i)=>`<tr><td><span class="rk${i===0&&!q?" r1":""}">${i+1}</span></td><td>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.tl.join(", "))}</small>${p.aka.length?`<br><small style="color:var(--acc)">Also: ${esc(p.aka.join(", "))}</small>`:""}</td>${cols.map(c=>`<td class="${c[2]?"hl":""}">${c[1](p)}</td>`).join("")}</tr>`).join("")
+    +(rows.length?"":`<tr><td colspan="${cols.length+2}" class="empty" style="text-align:center">No players found.</td></tr>`);
+  window._P=P;
+}
+$("#q").oninput=()=>renderRank(window._P);
+$$(".seg button").forEach(b=>b.onclick=()=>{sortBy=b.dataset.s;$$(".seg button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderRank(window._P)});
+
+/* ---------- history data (live) ----------
+   History is built from three Firestore sources and kept up to date by listeners, so a finished
+   match / 2nd-innings score shows up without pressing Refresh:
+     team_matches  - published copies of every match (survives rooms being reused)
+     liveMatches   - the room's current match, written on every ball (fresher than team_matches)
+     team_squads   - player merges
+   For the same match (createdAt + teams) the best copy wins: one whose balls add up to its
+   innings scores, then a finished one, then the one with more balls, then the newest. */
+const src={team:new Map(),live:new Map(),squads:new Map()},parsed=new Map();
+const ms=(v,...f)=>{for(const k of f){const x=v[k];if(x&&typeof x.toMillis==="function")return x.toMillis();if(typeof x==="number")return x}return 0};
+function parse(id,v,ts){
+  const ck=id+"|"+ts;let r=parsed.get(ck);
+  if(r===undefined){try{r=JSON.parse(v.payload)}catch(e){r=null}parsed.set(ck,r)}
+  return r;
+}
+/* Do this copy's balls add up to its innings scores? A copy published from a phone that only
+   holds part of a room match can have the right totals but missing/duplicated balls. */
+function reconciles(x){
+  return x.inns.every(i=>{const bs=x.balls.filter(b=>b.inningsId===i.inningsId);
+    if(!bs.length)return !i.totalRuns;
+    return bs.reduce((a,b)=>a+(b.runsScored||0)+(b.extraRuns||0),0)===i.totalRuns&&bs.filter(b=>b.isWicket).length===i.wickets})}
+/* Which copy of a match to show: balls that reconcile > finished > more balls > newest. */
+const rank=x=>[x.ok?1:0,x.m.isCompleted?1:0,x.balls.length,x.ts];
+function betterCopy(a,b){const p=rank(a),q=rank(b);for(let i=0;i<p.length;i++)if(p[i]!==q[i])return p[i]>q[i];return false}
+function notePub(map,pub,ts,p){const o=map.get(pub);if(!o||ts>=o.ts)map.set(pub,{ts,p})}
+function rebuild(){
+  const seen=new Map(),all=[],refs=new Map(),latestByPub=new Map();
+  for(const [id,e] of src.team)all.push({id:"t"+id,col:"team_matches",docId:id,...e});
+  for(const [id,e] of src.live)all.push({id:"l"+id,col:"liveMatches",docId:id,...e});
+  all.sort((a,b)=>a.ts-b.ts);
+  for(const e of all){
+    const p=parse(e.id,e.v,e.ts);if(!p)continue;
+    fromPayload(p).forEach(x=>{
+      const mk=x.m.createdAt+"|"+key(x.m.teamAName,x.m.teamBName);
+      if(!refs.has(mk))refs.set(mk,[]);
+      refs.get(mk).push({col:e.col,id:e.docId});
+      /* a live copy also has a summary doc under the same code */
+      if(e.col==="liveMatches")refs.get(mk).push({col:"live_scores",id:e.docId});
+      /* several copies of one match (team_matches + liveMatches from each phone): keep the
+         best one, not simply the newest — the newest can be a partial copy */
+      x.ts=e.ts;x.ok=reconciles(x);
+      const o=seen.get(mk);
+      if(!o||betterCopy(x,o))seen.set(mk,x);
+    });
+    /* Merges: each publisher's match/squad upload carries its WHOLE current merge list, so
+       only that publisher's newest upload counts. Older uploads still hold merges that were
+       later reverted or re-pointed and must not be replayed. (Live copies carry none.) */
+    if(e.col==="team_matches")notePub(latestByPub,e.v.publishedBy||"?",e.ts,p);
+  }
+  for(const [id,e] of src.squads){const p=parse("s"+id,e.v,e.ts);if(p)notePub(latestByPub,id,e.ts,p)}
+  seen.forEach((x,k)=>{x.refs=refs.get(k)||[]});
+  matches=[...seen.values()].filter(x=>x.balls.length||x.m.isCompleted);
+  merges=[...latestByPub.values()].flatMap(v=>v.p.playerMerges||[]);
+  $$(".sk").forEach(x=>{if(!x.closest("#liveList"))x.remove()});
+  renderHist();renderStats();
+}
+let rbT=0;const soon=()=>{clearTimeout(rbT);rbT=setTimeout(rebuild,250)};
+function listen(name,map,tsFields){
+  onSnapshot(collection(db,name),snap=>{
+    map.clear();
+    snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
+    $("#err").innerHTML="";soon();
+  },fail);
+}
+function load(){ /* Refresh button: re-run the merge; listeners already deliver server updates */
+  $("#err").innerHTML="";
+  Promise.all([getDocs(collection(db,"team_matches")),getDocs(collection(db,"liveMatches"))]).then(([a,b])=>{
+    src.team.clear();src.live.clear();
+    a.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")src.team.set(d.id,{v,ts:ms(v,"updatedAtMillis","updatedAt")||Date.now()})});
+    b.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")src.live.set(d.id,{v,ts:ms(v,"updatedAt")||Date.now()})});
+    rebuild();
+  }).catch(fail);
+}
+listen("team_matches",src.team,["updatedAtMillis","updatedAt"]);
+listen("liveMatches",src.live,["updatedAt"]);
+listen("team_squads",src.squads,["updatedAtMillis","updatedAt"]);
+syncAdminUi();
+</script>
+</body>
+</html>

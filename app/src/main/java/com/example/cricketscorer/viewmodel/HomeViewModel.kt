@@ -149,31 +149,6 @@ class HomeViewModel(
         refreshAdminRole()
     }
 
-    // ---------- First launch: name / mobile / email ----------
-    // Mobile number = how Team Sharing recognises this phone; email = registers the person
-    // as a Firebase App Distribution tester so new versions reach them automatically.
-
-    private val _needsOnboarding = MutableStateFlow(!UserProfileStore.isOnboarded(appContext))
-    val needsOnboarding: StateFlow<Boolean> = _needsOnboarding.asStateFlow()
-
-    fun completeOnboarding(name: String, mobile: String, email: String) {
-        UserProfileStore.save(appContext, name, mobile, email)
-        _needsOnboarding.value = false
-        viewModelScope.launch {
-            if (email.isNotBlank()) {
-                runCatching {
-                    TeamHub.requestTesterAccess(email, name, UserProfileStore.normalizeMobile(mobile))
-                }
-            }
-            autoTeamSync(force = true)
-        }
-    }
-
-    fun skipOnboarding() {
-        UserProfileStore.markOnboarded(appContext)
-        _needsOnboarding.value = false
-    }
-
     // ---------- Team Sharing: automatic sync when the app opens ----------
 
     private val _teamSyncMessage = MutableStateFlow<String?>(null)
@@ -192,6 +167,22 @@ class HomeViewModel(
             val result = manager.sync(role, fullPull = last == null)
             if (result.added > 0 || result.updated > 0) _teamSyncMessage.value = "Team data synced: " + result.describe()
         }
+    }
+
+    /** Every phone, whatever the role: uploads matches the Admin's "All phones" history doesn't
+     *  have yet. Silent — nobody is waiting for it, and the next app open tries again. */
+    private suspend fun archiveMatches() {
+        val now = System.currentTimeMillis()
+        if (now - lastArchiveRun < 2 * 60_000L) return
+        lastArchiveRun = now
+        withContext(Dispatchers.IO) {
+            runCatching { TeamSyncManager(repository, appContext).archiveChanged() }
+        }
+    }
+
+    private companion object {
+        /** Home is recreated on every back-navigation — don't scan all matches each time. */
+        @Volatile var lastArchiveRun = 0L
     }
 
     // ---------- New version available (Firebase App Distribution) ----------
@@ -315,22 +306,24 @@ class HomeViewModel(
         if (!_isAdmin.value || idsToDelete.isEmpty()) return
 
         // Work out the team-cloud keys BEFORE the rows disappear.
-        val keys = _matches.value
-            .filter { it.matchId in idsToDelete }
-            .map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+        val toDelete = _matches.value.filter { it.matchId in idsToDelete }
+        val keys = toDelete.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
 
         viewModelScope.launch {
             repository.deleteMatches(idsToDelete)
             // Also drop any Live Match summary these (local) matches published.
             val devId = com.example.cricketscorer.data.CloudDeviceIdStore.getDeviceId(appContext)
-            idsToDelete.forEach { id ->
-                com.example.cricketscorer.sync.CloudSync.deleteLiveSummary(
-                    com.example.cricketscorer.sync.CloudSync.localLiveCode(devId, id)
-                )
+            toDelete.forEach { m ->
+                // Only one-phone codes ("L<device>_<id>"): a shared match's code belongs to the
+                // room, which may already be playing its next match.
+                val code = m.liveCode?.takeIf { '_' in it }
+                    ?: com.example.cricketscorer.sync.CloudSync.localLiveCode(devId, m.matchId)
+                com.example.cricketscorer.sync.CloudSync.deleteLiveSummary(code)
             }
             // Remove the published copy too, otherwise the match stays on the Wickt web
             // dashboard and comes back on other phones' next sync.
             runCatching { keys.forEach { TeamHub.deleteMatch(it) } }
+            keys.forEach { key -> runCatching { com.example.cricketscorer.sync.MatchArchive.delete(key) } }
             UserProfileStore.setPublishedFingerprints(
                 appContext,
                 UserProfileStore.publishedFingerprints(appContext) - keys.toSet()
@@ -583,7 +576,7 @@ class HomeViewModel(
     private fun describeBackupSuccess(scope: BackupDataScope, snapshot: BackupSnapshot): String = when (scope) {
         BackupDataScope.SQUAD -> "Backed up ${snapshot.squads.size} squad(s) to Google Drive."
         BackupDataScope.MATCH -> "Backed up ${snapshot.matches.size} match(es) to Google Drive."
-        BackupDataScope.BOTH -> "Backed up all app data (${snapshot.matches.size} match(es), ${snapshot.squads.size} squad(s), rooms, player merges and settings) to Google Drive."
+        BackupDataScope.BOTH -> "Backed up all app data (${snapshot.matches.size} match(es), ${snapshot.squads.size} squad(s), shared matches, player merges and settings) to Google Drive."
     }
 
     /** req #3: "an option to delete the existing backup in the gmail drive." */
@@ -649,14 +642,13 @@ class HomeViewModel(
     private fun describeResyncSuccess(scope: BackupDataScope, snapshot: BackupSnapshot): String = when (scope) {
         BackupDataScope.SQUAD -> "Restored ${snapshot.squads.size} squad(s) from Google Drive."
         BackupDataScope.MATCH -> "Restored ${snapshot.matches.size} match(es) from Google Drive."
-        BackupDataScope.BOTH -> "Restored all app data (${snapshot.matches.size} match(es), ${snapshot.squads.size} squad(s), rooms, player merges and settings) from Google Drive."
+        BackupDataScope.BOTH -> "Restored all app data (${snapshot.matches.size} match(es), ${snapshot.squads.size} squad(s), shared matches, player merges and settings) from Google Drive."
     }
 
     /** Rooms list, current room, profile, remembered names... from a full backup. */
     private fun restoreAppSettings(snapshot: BackupSnapshot) {
         snapshot.appSettings?.let { AppSettingsBackup.restore(appContext, it) }
         // The profile may have just come back — don't show the first-launch prompt again.
-        if (UserProfileStore.isOnboarded(appContext)) _needsOnboarding.value = false
     }
 
     fun dismissBackupStatus() {
@@ -717,8 +709,11 @@ class HomeViewModel(
     // so this must come after every property it touches (see the class doc above).
     init {
         viewModelScope.launch {
+            // Phones already logged in before logins were registered, or offline at login.
+            runCatching { TeamSyncManager(repository, appContext).registerIfNeeded() }
             autoTeamSync()
             checkForAppUpdate()
+            archiveMatches()
         }
     }
 }

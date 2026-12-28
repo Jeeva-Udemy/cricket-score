@@ -13,6 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
@@ -20,17 +22,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +46,11 @@ import androidx.compose.ui.unit.sp
 import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.BallEventEntity
 import com.example.cricketscorer.model.ExtraType
-import com.example.cricketscorer.model.WicketType
 import com.example.cricketscorer.stats.ScorecardCalculator
 import com.example.cricketscorer.sync.CloudSync
+import com.example.cricketscorer.sync.MatchArchive
+import com.example.cricketscorer.viewmodel.describeCloudError
+import kotlinx.coroutines.launch
 
 /**
  * Read-only view of a match from the Live Match tab: the same innings details (Scorecard and
@@ -51,11 +59,19 @@ import com.example.cricketscorer.sync.CloudSync
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveMatchDetailScreen(code: String, onNavigateBack: () -> Unit) {
+fun LiveMatchDetailScreen(
+    code: String,
+    onNavigateBack: () -> Unit,
+    /** Makes this phone the scorer and returns the local match id — see ScoringTakeover. */
+    onTakeOver: suspend (code: String) -> Long,
+    onOpenScoring: (matchId: Long) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var askTakeover by remember { mutableStateOf(false) }
+    var takingOver by remember { mutableStateOf(false) }
+    var takeoverError by remember { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf<BackupSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selectedInnings by remember { mutableStateOf<Int?>(null) }
-    var subTab by remember { mutableStateOf(0) }
 
     DisposableEffect(code) {
         val reg = runCatching {
@@ -87,60 +103,151 @@ fun LiveMatchDetailScreen(code: String, onNavigateBack: () -> Unit) {
                 Text(error ?: "", color = MaterialTheme.colorScheme.error)
             }
             else -> {
-                val snap = snapshot!!
-                val innings = snap.innings.filter { it.matchId == match?.matchId }.sortedBy { it.inningsNumber }
-                if (match == null || innings.isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text("Waiting for the first innings to start…")
-                    }
-                    return@Column
-                }
-                val activeIdx = selectedInnings?.takeIf { it in innings.indices }
-                    ?: innings.indexOfLast { !it.isCompleted }.takeIf { it >= 0 }
-                    ?: innings.lastIndex
-                val inn = innings[activeIdx]
-                val balls = snap.ballEvents.filter { it.inningsId == inn.inningsId }.sortedBy { it.ballId }
-
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(
-                            if (match.isCompleted) (match.resultSummary ?: "Match completed") else "● LIVE  (view only)",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        innings.forEach { i ->
-                            Text(
-                                "${i.battingTeam}${if (i.isSuperOver) " (Super Over)" else ""}: " +
-                                    "${i.totalRuns}/${i.wickets} (${i.completedOvers}.${i.ballsThisOver})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                if (match != null && !match.isCompleted) {
+                    // req: the scoring phone's battery died mid-match — carry on from this one.
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        OutlinedButton(
+                            onClick = { askTakeover = true },
+                            enabled = !takingOver,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (takingOver) "Getting the latest score…" else "Score from this phone")
+                        }
+                        takeoverError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
-
-                if (innings.size > 1) {
-                    ScrollableTabRow(selectedTabIndex = activeIdx, edgePadding = 0.dp) {
-                        innings.forEachIndexed { idx, i ->
-                            Tab(
-                                selected = idx == activeIdx,
-                                onClick = { selectedInnings = idx },
-                                text = {
-                                    Text(if (i.isSuperOver) "Super Over: ${i.battingTeam}" else "Inn ${i.inningsNumber}: ${i.battingTeam}")
-                                }
-                            )
-                        }
-                    }
-                }
-                TabRow(selectedTabIndex = subTab) {
-                    Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Scorecard") })
-                    Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Overs") })
-                }
-                if (subTab == 0) LiveScorecard(inn.battingTeam, inn.bowlingTeam, inn, balls)
-                else LiveOvers(balls)
+                MatchSnapshotContent(snapshot!!)
             }
         }
     }
+
+    if (askTakeover) {
+        TakeoverDialog(
+            onDismiss = { askTakeover = false },
+            onConfirm = {
+                askTakeover = false
+                takingOver = true
+                takeoverError = null
+                scope.launch {
+                    runCatching { onTakeOver(code) }
+                        .onSuccess(onOpenScoring)
+                        .onFailure { takeoverError = it.message }
+                    takingOver = false
+                }
+            }
+        )
+    }
+}
+
+/** Confirmation for "Score from this phone" — shared with the scoring screen. */
+@Composable
+internal fun TakeoverDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Score from this phone?") },
+        text = {
+            Text(
+                "Use this when the phone that was scoring is dead or can't continue. Scoring carries on " +
+                    "here from the last ball that phone uploaded, so check the score first. Balls it " +
+                    "scored without internet aren't included.\n\n" +
+                    "The other phone becomes view-only. It can take the scoring back the same way."
+            )
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text("Score here") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Admin: one match from the "All phones" history, opened read-only. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
+    var snapshot by remember { mutableStateOf<BackupSnapshot?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(matchKey) {
+        runCatching { MatchArchive.fetch(matchKey) }
+            .onSuccess { snapshot = it; if (it == null) error = "This match is no longer available." }
+            .onFailure { error = describeCloudError(it) }
+    }
+    val match = snapshot?.matches?.firstOrNull()
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(if (match != null) "${match.teamAName} vs ${match.teamBName}" else "Match") },
+            navigationIcon = {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+        )
+        val loaded = snapshot
+        when {
+            loaded != null -> MatchSnapshotContent(loaded)
+            error != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(error ?: "", color = MaterialTheme.colorScheme.error)
+            }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+    }
+}
+
+/** Score header, innings tabs, Scorecard and Overs of one match snapshot. */
+@Composable
+private fun MatchSnapshotContent(snap: BackupSnapshot) {
+    var selectedInnings by remember { mutableStateOf<Int?>(null) }
+    var subTab by remember { mutableStateOf(0) }
+    val match = snap.matches.firstOrNull()
+    val innings = snap.innings.filter { it.matchId == match?.matchId }.sortedBy { it.inningsNumber }
+    if (match == null || innings.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("Waiting for the first innings to start…")
+        }
+        return
+    }
+    val activeIdx = selectedInnings?.takeIf { it in innings.indices }
+        ?: innings.indexOfLast { !it.isCompleted }.takeIf { it >= 0 }
+        ?: innings.lastIndex
+    val inn = innings[activeIdx]
+    val balls = snap.ballEvents.filter { it.inningsId == inn.inningsId }.sortedBy { it.ballId }
+
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(
+                if (match.isCompleted) (match.resultSummary ?: "Match completed") else "● In progress  (view only)",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            innings.forEach { i ->
+                Text(
+                    "${i.battingTeam}${if (i.isSuperOver) " (Super Over)" else ""}: " +
+                        "${i.totalRuns}/${i.wickets} (${i.completedOvers}.${i.ballsThisOver})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+
+    if (innings.size > 1) {
+        ScrollableTabRow(selectedTabIndex = activeIdx, edgePadding = 0.dp) {
+            innings.forEachIndexed { idx, i ->
+                Tab(
+                    selected = idx == activeIdx,
+                    onClick = { selectedInnings = idx },
+                    text = {
+                        Text(if (i.isSuperOver) "Super Over: ${i.battingTeam}" else "Inn ${i.inningsNumber}: ${i.battingTeam}")
+                    }
+                )
+            }
+        }
+    }
+    TabRow(selectedTabIndex = subTab) {
+        Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Scorecard") })
+        Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Overs") })
+    }
+    if (subTab == 0) LiveScorecard(inn.battingTeam, inn.bowlingTeam, inn, balls)
+    else LiveOvers(balls)
 }
 
 @Composable
@@ -263,12 +370,7 @@ private fun LiveOvers(balls: List<BallEventEntity>) {
                     Divider()
                     o.balls.forEach { ball ->
                         val label = when {
-                            ball.isWicket -> {
-                                val out = ScorecardCalculator.dismissedName(ball)
-                                val how = ball.wicketType.name.replace("_", " ").lowercase()
-                                val extra = if (ball.wicketType == WicketType.RUN_OUT && ball.runsScored > 0) " +${ball.runsScored}" else ""
-                                "Wicket: $out ($how)$extra"
-                            }
+                            ball.isWicket -> ScorecardCalculator.wicketLabel(ball)
                             ball.extraType == ExtraType.WIDE -> "Wide (+${ball.runsScored + ball.extraRuns} runs)"
                             ball.extraType == ExtraType.NO_BALL -> "No Ball (+${ball.runsScored + ball.extraRuns} runs)"
                             ball.extraType == ExtraType.BYE -> "Bye (${ball.runsScored} runs)"
@@ -279,8 +381,18 @@ private fun LiveOvers(balls: List<BallEventEntity>) {
                         }
                         val batsman = ball.strikerName.ifBlank { "Batsman ${ball.strikerBatsmanNumber}" }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Ball ${o.number - 1}.${ball.ballNumberInOver}: $batsman", fontSize = 13.sp)
-                            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(
+                                "Ball ${o.number - 1}.${ball.ballNumberInOver}: $batsman",
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                label,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(1.2f)
+                            )
                         }
                     }
                 }

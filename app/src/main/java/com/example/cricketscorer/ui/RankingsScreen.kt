@@ -41,7 +41,8 @@ import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
 @Composable
 fun RankingsScreen(
     viewModel: PlayerStatsViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenPlayer: (name: String, team: String) -> Unit = { _, _ -> }
 ) {
     val players by viewModel.players.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -101,7 +102,8 @@ fun RankingsScreen(
                             onToggle = { viewModel.toggleSelection(it) },
                             onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) {
                                 { viewModel.revertPlayer(player) }
-                            } else null
+                            } else null,
+                            onOpen = { onOpenPlayer(player.playerName, player.team) }
                         ) {
                             if (tabIndex == 0) {
                                 BatterRankingRow(rank = index + 1, player = player)

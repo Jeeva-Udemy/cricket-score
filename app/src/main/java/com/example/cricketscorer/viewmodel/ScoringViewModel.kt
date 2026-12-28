@@ -18,14 +18,23 @@ import com.example.cricketscorer.model.WicketType
 import com.example.cricketscorer.stats.CreasePositions
 import com.example.cricketscorer.stats.ScorecardCalculator
 import com.example.cricketscorer.sync.CloudSync
+import com.example.cricketscorer.sync.ScoringTakeover
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class BatsmanStat(
     val name: String,
@@ -83,32 +92,53 @@ data class ScoringUiState(
     // ScoringViewModel. Threaded through state rather than read directly from
     // RecentPlayersStore inside existingBowlers/availableIncomingBatsmen below, because this
     // is a plain data class with no Context of its own to read SharedPreferences with.
-    val recentPlayerNames: Set<String> = emptySet()
+    val recentPlayerNames: Set<String> = emptySet(),
+    val myDeviceId: String = "",
+    /** The live code's room document: phones in the shared match, and any takeover. */
+    val room: CloudSync.RoomInfo? = null,
+    val takeoverInProgress: Boolean = false,
+    val takeoverError: String? = null
 ) {
-    /** True once this match has ever been shared (has a Cloud Sync code) — editing is only
-     *  restricted to one device at a time for shared matches; a solo/local match is always
-     *  fully editable from the one device scoring it. */
-    val isSharedMatch: Boolean get() = match?.shareCode != null
+    /** The phone that took over all scoring of this match ("Score from this phone"), if any. */
+    val takeoverDeviceId: String?
+        get() = room?.takeIf { it.scorerMatchCreatedAt != null && it.scorerMatchCreatedAt == match?.createdAt }
+            ?.scorerDeviceId
+
+    /** This is a copy of a match another phone created (downloaded by Team Sharing). */
+    private val isOtherPhonesMatch: Boolean
+        get() = match?.originDeviceId?.let { it != myDeviceId } ?: false
+
+    /** True when more than one phone is involved with this match — then only one of them may
+     *  enter the score at a time. A match only this phone knows about is always editable. */
+    val isSharedMatch: Boolean
+        get() = match?.shareCode != null || takeoverDeviceId != null || isOtherPhonesMatch
 
     /**
-     * req #3/#4: "Keep a button to select from which device who's going to update the score
-     * ... on the other device they can only view it and can't modify it." One device edits
-     * per innings — whichever one belongs to the team currently BATTING (that device already
-     * enters both its own batsmen and the opposing bowler each ball, so only one side of the
-     * shared match needs write access at a time). The other device's screen is read-only
-     * until it becomes its team's turn to bat in the next innings.
+     * May THIS phone enter the score right now?
+     *  1. If a phone took over the scoring (the original one died), only that phone.
+     *  2. In a shared match: the phone whose team is batting (req #3/#4: "on the other device
+     *     they can only view it") — provided it still has its place in the shared match, i.e.
+     *     it wasn't replaced by another phone.
+     *  3. A match scored on one phone: only the phone that created it. Any other phone holding
+     *     a copy is view-only until it takes over, so a match can never fork into two scores.
      *
-     * Fails "open" (editable) when we can't tell — no share code (not shared) or no local
-     * team role recorded yet — so nobody old data / an unfinished setup ever gets silently
-     * locked out.
+     * Fails "open" (editable) when we can't tell (old matches), so nobody gets locked out.
      */
     val canEditScore: Boolean
         get() {
-            if (!isSharedMatch) return true
+            takeoverDeviceId?.let { return it == myDeviceId }
+            if (match?.shareCode == null) return !isOtherPhonesMatch
+            room?.let { if (it.slotsFilled > 0 && !it.hasDevice(myDeviceId)) return false }
             val team = myTeam ?: return true
             val battingTeam = currentInnings?.battingTeam ?: return true
             return battingTeam == team
         }
+
+    /** Who is scoring, for the view-only messages. */
+    val otherScorerName: String
+        get() = room?.scorerName?.takeIf { takeoverDeviceId != null }
+            ?: match?.enteredBy?.takeIf { match.shareCode == null }
+            ?: currentInnings?.battingTeam ?: "Another phone"
 
     /**
      * req #2 (2nd innings should prompt for real names, never silently keep "Batsman 1 /
@@ -247,6 +277,23 @@ data class ScoringUiState(
                 set.remove(prev)
             }
             return set.toList()
+        }
+
+    /** Fielding side, offered as catcher / wicketkeeper / run-out fielder in the Wicket dialog. */
+    val fielderNames: List<String>
+        get() {
+            val inn = currentInnings ?: return emptyList()
+            val balls = selectedInningsBallEvents
+            val names = linkedSetOf<String>()
+            names += bowlingSquadPlayerNames
+            names += inn.currentBowlerName
+            balls.forEach { names += it.bowlerName; names += it.fielderName; names += it.fielder2Name }
+            // Same "no saved squad" fallback as existingBowlers — minus this innings' batsmen.
+            if (inn.bowlingSquadId == null) {
+                val batting = outBatsmanNames + inn.strikerName + inn.nonStrikerName + battingSquadPlayerNames
+                names += recentPlayerNames.filter { it !in batting }
+            }
+            return names.filter { it.isNotBlank() }
         }
 
     /** Names of batsmen already dismissed this innings, so they aren't offered again. */
@@ -419,7 +466,11 @@ class ScoringViewModel(
     // back over whatever was just scored locally.
     private val deviceId = CloudDeviceIdStore.getDeviceId(appContext)
     private var cloudListener: ListenerRegistration? = null
-    private var observedShareCode: String? = null
+    private var roomListener: ListenerRegistration? = null
+    private var observedCode: String? = null
+    // The copy this screen was opened with may be replaced by the live original, which has the
+    // other phone's match id. Remembered so coming back to this screen opens the right one.
+    private val replacedMatchIds = mutableMapOf<Long, Long>()
     private var cloudPushJob: Job? = null
     private var applyingRemoteSnapshot = false
     // The most recent snapshot we RECEIVED from the other device (the actual data object, NOT
@@ -442,16 +493,19 @@ class ScoringViewModel(
     // built from identical underlying data are NEVER equal. That silently defeated this guard
     // entirely and was the dominant remaining cause of reverted balls/bowler picks even after
     // deviceId was made stable.
-    private var lastRemoteSnapshot: BackupSnapshot? = null
+    @Volatile private var lastRemoteSnapshot: BackupSnapshot? = null
 
     private val _uiState = MutableStateFlow(ScoringUiState())
     val uiState: StateFlow<ScoringUiState> = _uiState.asStateFlow()
 
     fun loadMatch(matchId: Long, initialInningsId: Long) {
+        @Suppress("NAME_SHADOWING")
+        val matchId = replacedMatchIds[matchId] ?: matchId
+        if (this.matchId != matchId) _uiState.value = ScoringUiState()
         this.matchId = matchId
         observedInningsIds.clear()
         val myTeam = DeviceMatchRoleStore.getMyTeam(appContext, matchId)
-        _uiState.value = _uiState.value.copy(myTeam = myTeam)
+        _uiState.value = _uiState.value.copy(myTeam = myTeam, myDeviceId = deviceId)
         refreshRecentPlayerNames()
         observeMatchData()
     }
@@ -464,28 +518,46 @@ class ScoringViewModel(
         _uiState.value = _uiState.value.copy(recentPlayerNames = RecentPlayersStore.getAll(appContext))
     }
 
-    /** (Re)attaches the Firestore listener for this match's share code, if it has one. */
-    private fun attachCloudSyncIfNeeded(shareCode: String?) {
-        if (shareCode == null || shareCode == observedShareCode) return
+    /** Where this match is mirrored live — see [MatchEntity.liveCode]. */
+    private fun liveCodeOf(match: MatchEntity): String =
+        match.shareCode ?: match.liveCode ?: CloudSync.localLiveCode(deviceId, match.matchId)
+
+    /** (Re)attaches the Firestore listeners for this match: its live state, and who may score.
+     *  One-phone matches listen too, so that a phone that was off notices another one took over. */
+    private fun attachCloudSyncIfNeeded(match: MatchEntity) {
+        if (match.isCompleted && match.shareCode == null) return
+        val code = liveCodeOf(match)
+        if (code == observedCode) return
         runCatching {
             cloudListener?.remove()
-            observedShareCode = shareCode
-            cloudListener = CloudSync.listen(shareCode, deviceId) { snapshot ->
+            roomListener?.remove()
+            observedCode = code
+            roomListener = CloudSync.listenRoom(code) { info ->
+                val hadControl = _uiState.value.canEditScore
+                _uiState.value = _uiState.value.copy(room = info)
+                // Just became the scorer again: make sure the cloud has this phone's state.
+                if (!hadControl && _uiState.value.canEditScore) scheduleCloudPush()
+            }
+            cloudListener = CloudSync.listen(code, deviceId) { snapshot ->
                 viewModelScope.launch {
+                    val incoming = snapshot.matches.firstOrNull() ?: return@launch
+                    val current = repository.getMatch(matchId)
+                    if (current != null && current.createdAt != incoming.createdAt) {
+                        // The shared match moved on to its next match: store it (as always),
+                        // but this screen stays on the match it was opened with.
+                        if (current.shareCode != null && !isSnapshotAlreadyApplied(snapshot)) {
+                            repository.applyMatchSnapshot(snapshot)
+                        }
+                        return@launch
+                    }
                     // req: "flickering issue after scanning the QR code ... lock the device and
                     // open it again to continue" — RoomsViewModel keeps its own Firestore
                     // listener on this exact same document alive for as long as Room Detail
-                    // stays on the back stack underneath Scoring (it never gets cleared just
-                    // because the user navigated forward into a match), so two independent
-                    // listeners can both fire for the very same remote update at once. If this
-                    // listener applied unconditionally, it could re-apply a snapshot RoomsViewModel
-                    // *just* applied a moment earlier — a redundant Room write that still fires a
-                    // fresh Flow emission, which scheduleCloudPush() (racing to set
-                    // lastRemoteSnapshot below) could misread as a genuine local edit and push
-                    // straight back to Firestore, restarting the cycle on the other device too.
-                    // Comparing against what's ACTUALLY in the local DB right now — not a
-                    // remembered flag — closes that race regardless of which listener's callback
-                    // happens to run first.
+                    // stays on the back stack underneath Scoring, so two independent listeners
+                    // can both fire for the very same remote update. Applying it twice causes a
+                    // redundant Room write whose Flow emission scheduleCloudPush() could misread
+                    // as a genuine local edit and push straight back. Comparing against what's
+                    // ACTUALLY in the local DB right now closes that race.
                     if (isSnapshotAlreadyApplied(snapshot)) {
                         lastRemoteSnapshot = snapshot
                         return@launch
@@ -499,9 +571,40 @@ class ScoringViewModel(
                     } finally {
                         applyingRemoteSnapshot = false
                     }
+                    if (incoming.matchId != matchId) switchToMatch(incoming.matchId)
                 }
             }
         }
+    }
+
+    private fun switchToMatch(newMatchId: Long) {
+        replacedMatchIds[matchId] = newMatchId
+        observedCode = null
+        loadMatch(newMatchId, 0L)
+    }
+
+    /**
+     * "Score from this phone" (req: "what if the mobile goes dead without battery in the
+     * middle of the match"): fetches the latest score and makes this phone the scorer.
+     */
+    fun takeOverScoring() {
+        val match = _uiState.value.match ?: return
+        if (_uiState.value.takeoverInProgress) return
+        _uiState.value = _uiState.value.copy(takeoverInProgress = true, takeoverError = null)
+        viewModelScope.launch {
+            runCatching {
+                ScoringTakeover(repository, appContext).takeOver(liveCodeOf(match), match.createdAt)
+            }.onSuccess { id ->
+                _uiState.value = _uiState.value.copy(takeoverInProgress = false, myTeam = null)
+                if (id != matchId) switchToMatch(id)
+            }.onFailure {
+                _uiState.value = _uiState.value.copy(takeoverInProgress = false, takeoverError = it.message)
+            }
+        }
+    }
+
+    fun clearTakeoverError() {
+        _uiState.value = _uiState.value.copy(takeoverError = null)
     }
 
     /** True when [snapshot]'s match/innings/ball data already matches what's stored locally for
@@ -531,33 +634,46 @@ class ScoringViewModel(
         // Team page / web History: keep the match's published copy current (debounced, and
         // run on an app-level scope so it survives leaving this screen).
         if (matchId > 0) TeamSyncManager.schedulePublish(teamSync, matchId)
-        val shareCode = _uiState.value.match?.shareCode
-        if (shareCode == null) {
-            // Local (room-less) match: nothing to mirror between phones, but still show it on
-            // the Live Match tab via the small summary doc.
-            cloudPushJob?.cancel()
-            cloudPushJob = viewModelScope.launch {
-                delay(150)
-                runCatching {
-                    val snapshot = repository.getSnapshotForMatch(matchId)
-                    CloudSync.pushLiveSummaryOnly(CloudSync.localLiveCode(deviceId, matchId), snapshot, deviceId)
-                }
-            }
-            return
-        }
+        val state = _uiState.value
+        val match = state.match ?: return
         if (applyingRemoteSnapshot) return
+        // Someone else's match, or another phone is the scorer: nothing of ours to upload.
+        // (pushSnapshot checks again on the server, in case this phone doesn't know yet.)
+        if (match.shareCode == null && !state.canEditScore) return
+        val code = liveCodeOf(match)
+        val id = matchId
         cloudPushJob?.cancel()
-        cloudPushJob = viewModelScope.launch {
+        // App-level scope: the last ball still gets uploaded when the user leaves this screen
+        // right away, and while offline it keeps retrying until the connection is back.
+        cloudPushJob = pushScope.launch {
             delay(150)
-            runCatching {
-                val snapshot = repository.getSnapshotForMatch(matchId)
-                // We're about to push back out exactly what we just received from the other
-                // device — that's an echo, not a real local change, so skip it. This is what
-                // breaks the infinite apply-remote -> Flow re-emits -> push -> other device
-                // applies -> ... loop at its root, regardless of timing. Structural equality
-                // (data class ==), not a serialized-string comparison — see lastRemoteSnapshot.
-                if (snapshot == lastRemoteSnapshot) return@runCatching
-                CloudSync.pushSnapshot(shareCode, snapshot, deviceId)
+            var wait = 3_000L
+            repeat(60) {
+                val done = runCatching {
+                    // One upload at a time and never cancelled halfway, so an older state can't
+                    // arrive after a newer one. The state is read inside the lock.
+                    pushMutex.withLock {
+                        withContext(NonCancellable) {
+                            val snapshot = repository.getSnapshotForMatch(id)
+                            // Exactly what we just received from the other device — that's an
+                            // echo, not a real local change. Skipping it breaks the infinite
+                            // apply-remote -> Flow re-emits -> push -> other device applies loop
+                            // at its root. Structural equality, not a serialized-string
+                            // comparison — see lastRemoteSnapshot.
+                            if (snapshot != lastRemoteSnapshot) {
+                                CloudSync.pushSnapshot(code, snapshot, deviceId)
+                                // The cloud has moved past what we received. Forget it, or an
+                                // Undo back to exactly that state would look like an echo and
+                                // never reach the other phones.
+                                lastRemoteSnapshot = null
+                            }
+                        }
+                    }
+                }.isSuccess
+                ensureActive()
+                if (done) return@launch
+                delay(wait)
+                wait = minOf(wait * 2, 60_000L)
             }
         }
     }
@@ -565,7 +681,12 @@ class ScoringViewModel(
     override fun onCleared() {
         super.onCleared()
         cloudListener?.remove()
-        cloudPushJob?.cancel()
+        roomListener?.remove()
+    }
+
+    private companion object {
+        val pushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val pushMutex = Mutex()
     }
 
     // ---- Rooms ----
@@ -658,7 +779,7 @@ class ScoringViewModel(
                         matchCompleteMessage = match.resultSummary,
                         isLoading = false
                     )
-                    attachCloudSyncIfNeeded(match.shareCode)
+                    attachCloudSyncIfNeeded(match)
                     scheduleCloudPush()
                 }
             }
@@ -812,9 +933,11 @@ class ScoringViewModel(
         runsCompleted: Int = 0,
         newBatsmanName: String = "",
         dismissedEnd: DismissedEnd = DismissedEnd.STRIKER,
-        incomingAtStrikerEnd: Boolean = true
+        incomingAtStrikerEnd: Boolean = true,
+        fielderName: String = "",
+        fielder2Name: String = ""
     ) {
-        RecentPlayersStore.addName(appContext, newBatsmanName)
+        RecentPlayersStore.addNames(appContext, listOf(newBatsmanName, fielderName, fielder2Name))
         refreshRecentPlayerNames()
         // Only a run-out can dismiss the non-striker; every other mode is always the striker.
         val end = if (wicketType == WicketType.RUN_OUT) dismissedEnd else DismissedEnd.STRIKER
@@ -826,7 +949,9 @@ class ScoringViewModel(
             isWicket = true,
             incomingBatsmanName = newBatsmanName,
             dismissedEnd = end,
-            incomingAtStrikerEnd = if (wicketType == WicketType.RUN_OUT) incomingAtStrikerEnd else true
+            incomingAtStrikerEnd = if (wicketType == WicketType.RUN_OUT) incomingAtStrikerEnd else true,
+            fielderName = if (wicketType.needsFielder) fielderName.trim() else "",
+            fielder2Name = if (wicketType == WicketType.RUN_OUT) fielder2Name.trim() else ""
         )
     }
 
@@ -918,7 +1043,9 @@ class ScoringViewModel(
         incomingBatsmanName: String = "",
         dismissedEnd: DismissedEnd = DismissedEnd.STRIKER,
         incomingAtStrikerEnd: Boolean = true,
-        isOverthrow: Boolean = false
+        isOverthrow: Boolean = false,
+        fielderName: String = "",
+        fielder2Name: String = ""
     ) {
         viewModelScope.launch {
             // Always read fresh from DB — never rely on stale UI state
@@ -965,7 +1092,9 @@ class ScoringViewModel(
                 preNextBatsmanNumber = innings.nextBatsmanNumber,
                 preIsCompleted = innings.isCompleted,
                 bowlerName = innings.currentBowlerName,
-                isOverthrow = isOverthrow
+                isOverthrow = isOverthrow,
+                fielderName = fielderName,
+                fielder2Name = fielder2Name
             )
             // Not written yet — recorded atomically together with the resulting score below
             // via repository.recordBall(), so a single tap always produces exactly one DB

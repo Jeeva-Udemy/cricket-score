@@ -20,7 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v7: req #3 Super Over — MatchEntity.wasSuperOver, InningsEntity.isSuperOver
     // v8: "Merge players" — new player_merges table
     // v9: overthrows — BallEventEntity.isOverthrow
-    version = 9,
+    // v10: wickets — BallEventEntity.fielderName/fielder2Name; matches — who entered it, on
+    //      which phone, and its live code (see MatchEntity)
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -66,6 +68,17 @@ abstract class CricketDatabase : RoomDatabase() {
             }
         }
 
+        /** v9 -> v10: only new columns with safe defaults; existing matches/balls are untouched. */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ball_events ADD COLUMN fielderName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ball_events ADD COLUMN fielder2Name TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE matches ADD COLUMN enteredBy TEXT")
+                db.execSQL("ALTER TABLE matches ADD COLUMN liveCode TEXT")
+                db.execSQL("ALTER TABLE matches ADD COLUMN originDeviceId TEXT")
+            }
+        }
+
         fun getInstance(context: Context): CricketDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -73,7 +86,7 @@ abstract class CricketDatabase : RoomDatabase() {
                     CricketDatabase::class.java,
                     "cricket_scorer_db"
                 )
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     // Safety net for any OTHER schema drift this migration doesn't cover — the
                     // explicit migration above means a normal v6 -> v7 upgrade never hits this
                     // destructive path.

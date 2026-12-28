@@ -15,6 +15,8 @@ import com.example.cricketscorer.data.PlayerEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.data.SquadEntity
+import com.example.cricketscorer.data.UniqueId
+import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.model.TossDecision
 import com.example.cricketscorer.sync.CloudSync
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -189,7 +191,11 @@ class MatchSetupViewModel(
         )
 
         viewModelScope.launch {
+            // The id is chosen up front because the live code contains it.
+            val matchId = UniqueId.next()
+            val deviceId = CloudDeviceIdStore.getDeviceId(appContext)
             val match = MatchEntity(
+                matchId = matchId,
                 teamAName = teamA,
                 teamBName = teamB,
                 totalOvers = overs,
@@ -198,9 +204,12 @@ class MatchSetupViewModel(
                 teamBSquadId = selectedSquadB?.squadId,
                 tossWinnerTeam = winner,
                 tossDecision = tossDecision,
-                currentInningsNumber = 1
+                currentInningsNumber = 1,
+                enteredBy = UserProfileStore.get(appContext).name.ifBlank { null },
+                liveCode = CloudSync.localLiveCode(deviceId, matchId),
+                originDeviceId = deviceId
             )
-            val matchId = repository.createMatch(match)
+            repository.createMatch(match)
 
             val battingFirst: String
             val bowlingFirst: String
@@ -256,13 +265,12 @@ class MatchSetupViewModel(
                 // leave the match without a share code; scoring still works purely locally
                 // either way, ScoringViewModel only tries to sync when shareCode != null.
                 runCatching {
-                    val matchWithCode = match.copy(matchId = matchId, shareCode = roomCode)
+                    val matchWithCode = match.copy(shareCode = roomCode, liveCode = roomCode)
                     val snapshot = repository.getSnapshotForMatch(matchId).copy(matches = listOf(matchWithCode))
                     // Must use the SAME stable per-device id that ScoringViewModel's listener
                     // will use once it attaches for this match — otherwise this device won't
                     // recognize this very first push as "self" and will replay it back over
                     // the first balls scored, reverting them. See CloudDeviceIdStore.
-                    val deviceId = CloudDeviceIdStore.getDeviceId(appContext)
                     CloudSync.pushSnapshot(roomCode, snapshot, deviceId = deviceId)
                     repository.updateMatch(matchWithCode)
                     CloudSync.setSlotTeams(roomCode, room.slot, myScoringTeam, otherTeam)

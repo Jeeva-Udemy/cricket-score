@@ -58,20 +58,113 @@ object CloudSync {
         return (1..6).map { chars.random() }.joinToString("")
     }
 
-    /** Pushes the current local state of one match up to Firestore. */
-    suspend fun pushSnapshot(shareCode: String, snapshot: BackupSnapshot, deviceId: String) {
+    /** What happened to a push — see [pushSnapshot]. */
+    enum class PushResult { SENT, NOT_SCORER, OLDER_MATCH }
+
+    /**
+     * Pushes the current local state of one match up to Firestore — unless this phone shouldn't:
+     *  - another phone has taken over the scoring of this match ([claimScoring]). Without this
+     *    check, a phone that died mid-match and is switched on again would overwrite the
+     *    newer score with its old one.
+     *  - the shared code has already moved on to a newer match (opening an old match from
+     *    history must not replace the one being played).
+     *
+     * Runs as a transaction, so check and write can't be split by another phone's update. It
+     * throws when offline; callers retry (see ScoringViewModel.scheduleCloudPush).
+     */
+    suspend fun pushSnapshot(shareCode: String, snapshot: BackupSnapshot, deviceId: String): PushResult {
+        val match = snapshot.matches.firstOrNull() ?: return PushResult.SENT
         val json = BackupSerializer.toJson(snapshot)
-        matches().document(shareCode).set(
-            mapOf(
-                FIELD_PAYLOAD to json,
-                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                FIELD_UPDATED_BY to deviceId
-            )
-        ).await()
+        val roomRef = rooms().document(shareCode)
+        val result = FirebaseFirestore.getInstance().runTransaction { t ->
+            val room = t.get(roomRef)
+            val liveCreatedAt = room.getLong(FIELD_LIVE_CREATED_AT) ?: 0L
+            val scorer = room.getString(FIELD_SCORER_DEVICE)
+            when {
+                liveCreatedAt > match.createdAt -> PushResult.OLDER_MATCH.name
+                scorer != null && scorer != deviceId &&
+                    room.getLong(FIELD_SCORER_MATCH) == match.createdAt -> PushResult.NOT_SCORER.name
+                else -> {
+                    t.set(
+                        matches().document(shareCode),
+                        mapOf(
+                            FIELD_PAYLOAD to json,
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            FIELD_UPDATED_BY to deviceId
+                        )
+                    )
+                    if (liveCreatedAt < match.createdAt) {
+                        t.set(roomRef, mapOf(FIELD_LIVE_CREATED_AT to match.createdAt), SetOptions.merge())
+                    }
+                    PushResult.SENT.name
+                }
+            }
+        }.await().let { PushResult.valueOf(it) }
         // Live Match tab: publish a tiny public summary for every phone that has the app.
         // Best-effort — a failure here must never break scoring/sync of the real match.
-        runCatching { publishLiveSummary(shareCode, snapshot, deviceId) }
+        if (result == PushResult.SENT) runCatching { publishLiveSummary(shareCode, snapshot, deviceId) }
+        return result
     }
+
+    // ---------- Continue scoring from another phone ----------
+    // The scoring phone's battery can die mid-match. Everything it scored (while online) is at
+    // liveMatches/{code}, so any other phone can carry on: it claims the scoring in the code's
+    // rooms/{code} document, which works for shared matches and one-phone matches alike.
+
+    private const val FIELD_LIVE_CREATED_AT = "liveCreatedAt"
+    private const val FIELD_SCORER_DEVICE = "scorerDeviceId"
+    private const val FIELD_SCORER_NAME = "scorerName"
+    private const val FIELD_SCORER_MATCH = "scorerMatchCreatedAt"
+
+    /** Shown to the user as is. */
+    class TakeoverException(message: String) : Exception(message)
+
+    /**
+     * Makes [deviceId] the only phone allowed to score the match live at [code], and returns
+     * the match's latest state (null if it was never uploaded). One transaction: any ball
+     * uploaded before the claim is in the result, any later one from the old phone is refused.
+     */
+    suspend fun claimScoring(
+        code: String,
+        deviceId: String,
+        scorerName: String,
+        expectedCreatedAt: Long?
+    ): BackupSnapshot? {
+        // Problems are returned, not thrown: Firestore wraps exceptions thrown inside.
+        val outcome = FirebaseFirestore.getInstance().runTransaction { t ->
+            val payload = t.get(matches().document(code)).getString(FIELD_PAYLOAD)
+            val live = payload?.let { BackupSerializer.fromJson(it).matches.firstOrNull() }
+            val createdAt = live?.createdAt ?: expectedCreatedAt
+            when {
+                createdAt == null -> "!This match is no longer available online."
+                live != null && expectedCreatedAt != null && live.createdAt != expectedCreatedAt ->
+                    "!A newer match is already being played with this code."
+                live?.isCompleted == true -> "!This match has already finished."
+                else -> {
+                    t.set(
+                        rooms().document(code),
+                        mapOf(
+                            FIELD_SCORER_DEVICE to deviceId,
+                            FIELD_SCORER_NAME to scorerName,
+                            FIELD_SCORER_MATCH to createdAt,
+                            FIELD_LIVE_CREATED_AT to createdAt
+                        ),
+                        SetOptions.merge()
+                    )
+                    payload.orEmpty()
+                }
+            }
+        }.await()
+        if (outcome.startsWith("!")) throw TakeoverException(outcome.drop(1))
+        return if (outcome.isBlank()) null else BackupSerializer.fromJson(outcome)
+    }
+
+    /** Streams who may score (and which phones are in the shared match) for [code]. */
+    fun listenRoom(code: String, onChange: (RoomInfo?) -> Unit): ListenerRegistration =
+        rooms().document(code).addSnapshotListener { snap, error ->
+            if (error != null || snap == null) return@addSnapshotListener
+            onChange(if (snap.exists()) snap.toRoomInfo(code) else null)
+        }
 
     // ---------- Live Match tab (every installed phone can see matches being played) ----------
     // A small summary doc (no ball-by-ball payload) lives at live_scores/{roomCode}, so the
@@ -84,26 +177,11 @@ object CloudSync {
     /** Live-list document id for a match that is NOT in a Room (so it has no share code). */
     fun localLiveCode(deviceId: String, matchId: Long): String = "L${deviceId.filter { it.isLetterOrDigit() }.take(8)}_$matchId"
 
-    /** Publishes a local (room-less) match to the Live Match tab: the small summary doc, plus
-     *  the full snapshot at liveMatches/{code} so viewers can open the read-only scorecard.
-     *  Best-effort: never throws. */
-    suspend fun pushLiveSummaryOnly(code: String, snapshot: BackupSnapshot, deviceId: String) {
-        runCatching {
-            matches().document(code).set(
-                mapOf(
-                    FIELD_PAYLOAD to BackupSerializer.toJson(snapshot),
-                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                    FIELD_UPDATED_BY to deviceId
-                )
-            ).await()
-        }
-        runCatching { publishLiveSummary(code, snapshot, deviceId) }
-    }
-
     /** Removes a local match's Live Match entry (summary + snapshot). Best-effort. */
     suspend fun deleteLiveSummary(code: String) {
         runCatching { FirebaseFirestore.getInstance().collection(LIVE_COLLECTION).document(code).delete().await() }
         runCatching { matches().document(code).delete().await() }
+        runCatching { rooms().document(code).delete().await() }
     }
 
     /** Read-only stream of a live match's full snapshot, for the Live Match detail screen.
@@ -297,14 +375,22 @@ object CloudSync {
         val slot1DeviceId: String?,
         val slot2DeviceId: String?,
         val slot1Team: String?,
-        val slot2Team: String?
+        val slot2Team: String?,
+        /** Phone that took over all scoring of the match created at [scorerMatchCreatedAt]. */
+        val scorerDeviceId: String? = null,
+        val scorerName: String? = null,
+        val scorerMatchCreatedAt: Long? = null
     ) {
         val slotsFilled: Int get() = listOfNotNull(slot1DeviceId, slot2DeviceId).size
+        fun hasDevice(deviceId: String): Boolean = slot1DeviceId == deviceId || slot2DeviceId == deviceId
+        fun deviceInSlot(slot: Int): String? = if (slot == 1) slot1DeviceId else slot2DeviceId
+        fun teamOfSlot(slot: Int): String? = if (slot == 1) slot1Team else slot2Team
     }
 
     sealed class JoinRoomResult {
         data class Joined(val slot: Int, val info: RoomInfo) : JoinRoomResult()
-        object Full : JoinRoomResult()
+        /** Both places are taken; [info] lets the user pick a dead phone to replace. */
+        data class Full(val info: RoomInfo) : JoinRoomResult()
         object NotFound : JoinRoomResult()
     }
 
@@ -313,7 +399,10 @@ object CloudSync {
         slot1DeviceId = getString("slot1DeviceId"),
         slot2DeviceId = getString("slot2DeviceId"),
         slot1Team = getString("slot1Team"),
-        slot2Team = getString("slot2Team")
+        slot2Team = getString("slot2Team"),
+        scorerDeviceId = getString(FIELD_SCORER_DEVICE),
+        scorerName = getString(FIELD_SCORER_NAME),
+        scorerMatchCreatedAt = getLong(FIELD_SCORER_MATCH)
     )
 
     /** Creates a brand-new room and claims slot 1 for [deviceId] (the creating device). */
@@ -336,8 +425,11 @@ object CloudSync {
      * the room 1 for each team ... if 3rd person wants to join than someone has to exit").
      * This is enforced only app-side, matching the app's existing no-login security model —
      * see firestore.rules.
+     *
+     * [replaceSlot]: take that slot even though another phone holds it — for a phone that died
+     * and so can't tap Exit itself. The replaced phone becomes view-only if it comes back.
      */
-    suspend fun joinRoom(code: String, deviceId: String): JoinRoomResult {
+    suspend fun joinRoom(code: String, deviceId: String, replaceSlot: Int? = null): JoinRoomResult {
         val docRef = rooms().document(code)
         val snap = docRef.get().await()
         if (!snap.exists()) return JoinRoomResult.NotFound
@@ -349,8 +441,8 @@ object CloudSync {
             slot2 == deviceId -> 2
             slot1 == null -> 1
             slot2 == null -> 2
-            else -> null
-        } ?: return JoinRoomResult.Full
+            else -> replaceSlot
+        } ?: return JoinRoomResult.Full(snap.toRoomInfo(code))
 
         val alreadyMine = (mySlot == 1 && slot1 == deviceId) || (mySlot == 2 && slot2 == deviceId)
         if (!alreadyMine) {
@@ -401,6 +493,10 @@ object CloudSync {
      *  a failure here (e.g. offline) never leaves the device stuck thinking it's still in the
      *  room. */
     suspend fun exitRoom(code: String, deviceId: String, slot: Int) {
+        // If this phone was replaced meanwhile, the slot belongs to the new phone: leave it.
+        val holder = rooms().document(code).get().await()
+            .getString("$FIELD_SLOT_DEVICE_PREFIX$slot$FIELD_SLOT_DEVICE_SUFFIX")
+        if (holder != null && holder != deviceId) return
         rooms().document(code).set(
             mapOf(
                 "$FIELD_SLOT_DEVICE_PREFIX$slot$FIELD_SLOT_DEVICE_SUFFIX" to null,

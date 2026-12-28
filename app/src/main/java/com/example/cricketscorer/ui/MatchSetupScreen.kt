@@ -101,7 +101,7 @@ fun MatchSetupScreen(
             // (no need to share a new one) instead of a purely local/unshared match.
             viewModel.activeRoomCode?.let { code ->
                 Text(
-                    "Creating a match for Room $code",
+                    "Creating a match for Shared Match $code",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -216,7 +216,7 @@ fun MatchSetupScreen(
                 Text("Who's scoring the 1st innings?", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "This phone will be the one entering the score once the match starts — " +
-                        "the other phone in the room stays view-only until the innings switches.",
+                        "the other phone stays view-only until the innings switches.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

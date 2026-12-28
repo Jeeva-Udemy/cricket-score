@@ -10,21 +10,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.sync.ScoringTakeover
+import com.example.cricketscorer.ui.AllPhonesMatches
+import com.example.cricketscorer.ui.ArchivedMatchScreen
 import com.example.cricketscorer.ui.HomeScreen
 import com.example.cricketscorer.ui.LiveMatchDetailScreen
 import com.example.cricketscorer.ui.LiveMatchesScreen
+import com.example.cricketscorer.ui.LoginScreen
 import com.example.cricketscorer.ui.MatchDashboardScreen
 import com.example.cricketscorer.ui.MatchHistoryScreen
 import com.example.cricketscorer.ui.MatchSetupScreen
 import com.example.cricketscorer.ui.OverallDashboardScreen
+import com.example.cricketscorer.ui.PlayerProfilesScreen
 import com.example.cricketscorer.ui.PlayerStatsScreen
 import com.example.cricketscorer.ui.RankingsScreen
 import com.example.cricketscorer.ui.RoomDetailScreen
@@ -32,11 +42,14 @@ import com.example.cricketscorer.ui.RoomsScreen
 import com.example.cricketscorer.ui.ScoringScreen
 import com.example.cricketscorer.ui.ShareDataScreen
 import com.example.cricketscorer.ui.SquadScreen
+import com.example.cricketscorer.viewmodel.AdminMatchesViewModel
 import com.example.cricketscorer.viewmodel.HomeViewModel
 import com.example.cricketscorer.viewmodel.LiveMatchesViewModel
+import com.example.cricketscorer.viewmodel.LoginViewModel
 import com.example.cricketscorer.viewmodel.MatchDashboardViewModel
 import com.example.cricketscorer.viewmodel.MatchSetupViewModel
 import com.example.cricketscorer.viewmodel.OverallDashboardViewModel
+import com.example.cricketscorer.viewmodel.PlayerProfilesViewModel
 import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
 import com.example.cricketscorer.viewmodel.RoomsViewModel
 import com.example.cricketscorer.viewmodel.ScoringViewModel
@@ -93,6 +106,17 @@ fun CricketNavHost(
     pendingImportUri: Uri? = null,
     onImportConsumed: () -> Unit = {}
 ) {
+    val appContext = LocalContext.current.applicationContext as CricketApplication
+
+    // Mandatory login: nothing else exists until name, mobile and email are filled in. A data
+    // file opened from WhatsApp stays pending and is offered right after logging in.
+    var loggedIn by remember { mutableStateOf(UserProfileStore.isLoggedIn(appContext)) }
+    if (!loggedIn) {
+        val loginViewModel: LoginViewModel = viewModel(factory = factory)
+        LoginScreen(viewModel = loginViewModel, onLoggedIn = { loggedIn = true })
+        return
+    }
+
     val navController = rememberNavController()
 
     // A shared data file was opened from outside the app — show the import prompt on Home.
@@ -100,6 +124,10 @@ fun CricketNavHost(
         if (pendingImportUri != null && navController.currentDestination?.route != "home") {
             navController.navigate("home") { popUpTo("home") { inclusive = true } }
         }
+    }
+
+    val openPlayer: (String, String) -> Unit = { name, team ->
+        navController.navigate("players?name=${Uri.encode(name)}&team=${Uri.encode(team)}")
     }
 
     NavHost(navController = navController, startDestination = "home") {
@@ -112,6 +140,7 @@ fun CricketNavHost(
                 onOpenMatch = { matchId -> navController.navigate("scoring/$matchId/0") },
                 onManageSquads = { navController.navigate("squads") },
                 onPlayerStats = { navController.navigate("playerStats") },
+                onPlayerProfiles = { navController.navigate("players") },
                 onRankings = { navController.navigate("rankings") },
                 onLiveMatches = { navController.navigate("liveMatches") },
                 onMatchHistory = { navController.navigate("matchHistory") },
@@ -156,7 +185,41 @@ fun CricketNavHost(
                 viewModel = homeViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onOpenMatch = { matchId -> navController.navigate("scoring/$matchId/0") },
-                onOpenDashboard = { matchId -> navController.navigate("dashboard/$matchId") }
+                onOpenDashboard = { matchId -> navController.navigate("dashboard/$matchId") },
+                allPhonesContent = {
+                    val adminViewModel: AdminMatchesViewModel = viewModel(factory = factory)
+                    AllPhonesMatches(
+                        viewModel = adminViewModel,
+                        onOpen = { key -> navController.navigate("archivedMatch/$key") }
+                    )
+                }
+            )
+        }
+
+        composable(
+            route = "archivedMatch/{key}",
+            arguments = listOf(navArgument("key") { type = NavType.StringType })
+        ) { backStackEntry ->
+            ArchivedMatchScreen(
+                matchKey = backStackEntry.arguments?.getString("key").orEmpty(),
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            // name/team are set when a player is tapped on Player Stats / Rankings.
+            route = "players?name={name}&team={team}",
+            arguments = listOf(
+                navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("team") { type = NavType.StringType; nullable = true; defaultValue = null }
+            )
+        ) { backStackEntry ->
+            val profilesViewModel: PlayerProfilesViewModel = viewModel(factory = factory)
+            PlayerProfilesScreen(
+                viewModel = profilesViewModel,
+                openName = backStackEntry.arguments?.getString("name"),
+                openTeam = backStackEntry.arguments?.getString("team").orEmpty(),
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
@@ -187,7 +250,8 @@ fun CricketNavHost(
             val playerStatsViewModel: PlayerStatsViewModel = viewModel(factory = factory)
             PlayerStatsScreen(
                 viewModel = playerStatsViewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenPlayer = openPlayer
             )
         }
 
@@ -195,7 +259,8 @@ fun CricketNavHost(
             val playerStatsViewModel: PlayerStatsViewModel = viewModel(factory = factory)
             RankingsScreen(
                 viewModel = playerStatsViewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenPlayer = openPlayer
             )
         }
 
@@ -217,9 +282,14 @@ fun CricketNavHost(
             route = "liveMatch/{code}",
             arguments = listOf(navArgument("code") { type = NavType.StringType })
         ) { backStackEntry ->
+            val takeover = remember { ScoringTakeover(appContext.repository, appContext) }
             LiveMatchDetailScreen(
                 code = backStackEntry.arguments?.getString("code").orEmpty(),
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onTakeOver = { code -> takeover.takeOver(code) },
+                onOpenScoring = { matchId ->
+                    navController.navigate("scoring/$matchId/0") { popUpTo("home") }
+                }
             )
         }
 

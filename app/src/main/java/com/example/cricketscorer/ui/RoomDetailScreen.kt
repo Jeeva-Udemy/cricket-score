@@ -120,7 +120,7 @@ fun RoomDetailScreen(
                 )
             } else {
                 TopAppBar(
-                    title = { Text("Room $roomCode") },
+                    title = { Text("Shared Match $roomCode") },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -162,11 +162,11 @@ fun RoomDetailScreen(
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Exit Room")
+                            Text("Exit Shared Match")
                         }
                     } else {
                         Text(
-                            "You've exited this room. Rejoin to start another match in it — " +
+                            "This phone isn't in this shared match now. Rejoin to start another match in it — " +
                                 "its past matches are still listed below.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -176,7 +176,10 @@ fun RoomDetailScreen(
                             enabled = roomState !is RoomUiState.Working,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Rejoin Room")
+                            Text("Rejoin Shared Match")
+                        }
+                        (roomState as? RoomUiState.Full)?.takeIf { it.roomCode == roomCode }?.let {
+                            ReplacePhoneCard(it) { code, slot -> viewModel.replaceDevice(code, slot) }
                         }
                         (roomState as? RoomUiState.Error)?.let {
                             Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -211,7 +214,7 @@ fun RoomDetailScreen(
             item {
                 Divider()
                 Text(
-                    "Matches in this room",
+                    "Matches played",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 8.dp)
@@ -225,7 +228,7 @@ fun RoomDetailScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Text(
-                            "No matches started in this room yet.",
+                            "No matches started yet.",
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -261,7 +264,7 @@ fun RoomDetailScreen(
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
-            title = { Text("Exit Room?") },
+            title = { Text("Exit shared match?") },
             text = { Text("You can rejoin later using the same code, as long as a slot is free.") },
             confirmButton = {
                 Button(
@@ -271,7 +274,7 @@ fun RoomDetailScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Exit Room")
+                    Text("Exit")
                 }
             },
             dismissButton = {
@@ -310,7 +313,7 @@ fun RoomDetailScreen(
             text = {
                 Text(
                     "Are you sure you want to delete ${selectedMatchIds.size} selected match(es) " +
-                        "from this room? This action cannot be undone."
+                        "from this shared match? This action cannot be undone."
                 )
             },
             confirmButton = {
@@ -347,7 +350,7 @@ private fun RoomShareCard(roomCode: String, devicesConnected: Int?) {
             qrBitmap?.let {
                 Image(
                     bitmap = it,
-                    contentDescription = "Room QR code",
+                    contentDescription = "Shared match QR code",
                     modifier = Modifier.size(180.dp)
                 )
             }
@@ -361,14 +364,14 @@ private fun RoomShareCard(roomCode: String, devicesConnected: Int?) {
                     "$devicesConnected/2 devices connected" +
                         if (devicesConnected < 2) " — share this code or QR with the other phone." else "."
                 } else {
-                    "Share this code or QR with another device to join this room."
+                    "Share this code or QR with another phone to join."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Text(
-                "Play as many matches as you like in this room without sharing a new code.",
+                "Play as many matches as you like without sharing a new code.",
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )

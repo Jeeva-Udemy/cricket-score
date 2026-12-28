@@ -211,14 +211,124 @@ interface CricketDao {
      */
     @Transaction
     suspend fun applyLiveMatchSnapshot(snapshot: BackupSnapshot) {
+        makeRoomFor(snapshot)
         snapshot.matches.forEach { restoreMatch(it) }
         snapshot.squads.forEach { restoreSquad(it) }
         snapshot.players.forEach { restorePlayer(it) }
         snapshot.innings.forEach { restoreInnings(it) }
         val inningsIds = snapshot.innings.map { it.inningsId }
         if (inningsIds.isNotEmpty()) deleteBallEventsForInnings(inningsIds)
+        // An innings undone/replaced on the other phone must not linger here.
+        snapshot.matches.forEach { deleteInningsNotIn(it.matchId, inningsIds) }
         snapshot.ballEvents.forEach { restoreBallEvent(it) }
     }
+
+    /**
+     * Protects this phone's OWN data before another phone's rows are written with their
+     * original ids. Older versions numbered rows 1, 2, 3... on every phone, so an incoming
+     * match #5 could silently replace this phone's unrelated match #5 (and its innings/balls).
+     * Any local row that has the same id but is really something else is moved to a fresh
+     * [UniqueId] first, with everything that points at it. createdAt tells rows apart.
+     *
+     * Also drops a second local copy of the very same match (e.g. one downloaded earlier by
+     * Team Sharing under different ids), so it is never counted twice.
+     */
+    @Transaction
+    suspend fun makeRoomFor(snapshot: BackupSnapshot) {
+        fun norm(s: String) = s.trim().lowercase()
+
+        for (m in snapshot.matches) {
+            val local = getMatch(m.matchId)
+            if (local != null && local.createdAt != m.createdAt) {
+                val newId = UniqueId.next()
+                insertMatch(local.copy(matchId = newId))
+                moveInningsToMatch(local.matchId, newId)
+                deleteMatches(listOf(local.matchId))
+            }
+            val copies = getMatchesCreatedAt(m.createdAt).filter {
+                it.matchId != m.matchId &&
+                    norm(it.teamAName) == norm(m.teamAName) && norm(it.teamBName) == norm(m.teamBName)
+            }.map { it.matchId }
+            if (copies.isNotEmpty()) deleteMatches(copies) // cascades: innings, ball_events
+        }
+
+        for (inn in snapshot.innings) {
+            val local = getInnings(inn.inningsId) ?: continue
+            if (local.matchId == inn.matchId) continue
+            val newId = UniqueId.next()
+            insertInnings(local.copy(inningsId = newId))
+            moveBallsToInnings(local.inningsId, newId)
+            deleteInnings(local.inningsId)
+        }
+
+        // Whole innings are renumbered (not just the clashing balls) so ball order is kept.
+        val incomingInnings = snapshot.innings.map { it.inningsId }.toSet()
+        snapshot.ballEvents.map { it.ballId }.chunked(500)
+            .flatMap { getInningsIdsOfBalls(it) }.distinct()
+            .filter { it !in incomingInnings }
+            .forEach { inningsId ->
+                getBallEventsForInnings(inningsId).forEach { changeBallId(it.ballId, UniqueId.next()) }
+            }
+
+        for (s in snapshot.squads) {
+            val local = getSquad(s.squadId) ?: continue
+            if (local.createdAt == s.createdAt) continue
+            val newId = UniqueId.next()
+            insertSquad(local.copy(squadId = newId))
+            movePlayersToSquad(local.squadId, newId)
+            moveMatchSquadA(local.squadId, newId)
+            moveMatchSquadB(local.squadId, newId)
+            moveBattingSquad(local.squadId, newId)
+            moveBowlingSquad(local.squadId, newId)
+            deleteSquad(local.squadId)
+        }
+        for (p in snapshot.players) {
+            val local = getPlayer(p.playerId) ?: continue
+            if (local.createdAt != p.createdAt) changePlayerId(local.playerId, UniqueId.next())
+        }
+    }
+
+    @Query("SELECT * FROM matches WHERE createdAt = :createdAt")
+    suspend fun getMatchesCreatedAt(createdAt: Long): List<MatchEntity>
+
+    @Query("UPDATE innings SET matchId = :newId WHERE matchId = :oldId")
+    suspend fun moveInningsToMatch(oldId: Long, newId: Long)
+
+    @Query("DELETE FROM innings WHERE inningsId = :inningsId")
+    suspend fun deleteInnings(inningsId: Long)
+
+    @Query("DELETE FROM innings WHERE matchId = :matchId AND inningsId NOT IN (:keepIds)")
+    suspend fun deleteInningsNotIn(matchId: Long, keepIds: List<Long>)
+
+    @Query("UPDATE ball_events SET inningsId = :newId WHERE inningsId = :oldId")
+    suspend fun moveBallsToInnings(oldId: Long, newId: Long)
+
+    @Query("SELECT DISTINCT inningsId FROM ball_events WHERE ballId IN (:ballIds)")
+    suspend fun getInningsIdsOfBalls(ballIds: List<Long>): List<Long>
+
+    @Query("UPDATE ball_events SET ballId = :newId WHERE ballId = :oldId")
+    suspend fun changeBallId(oldId: Long, newId: Long)
+
+    @Query("UPDATE players SET squadId = :newId WHERE squadId = :oldId")
+    suspend fun movePlayersToSquad(oldId: Long, newId: Long)
+
+    @Query("UPDATE matches SET teamASquadId = :newId WHERE teamASquadId = :oldId")
+    suspend fun moveMatchSquadA(oldId: Long, newId: Long)
+
+    @Query("UPDATE matches SET teamBSquadId = :newId WHERE teamBSquadId = :oldId")
+    suspend fun moveMatchSquadB(oldId: Long, newId: Long)
+
+    @Query("UPDATE innings SET battingSquadId = :newId WHERE battingSquadId = :oldId")
+    suspend fun moveBattingSquad(oldId: Long, newId: Long)
+
+    @Query("UPDATE innings SET bowlingSquadId = :newId WHERE bowlingSquadId = :oldId")
+    suspend fun moveBowlingSquad(oldId: Long, newId: Long)
+
+    @Query("SELECT * FROM players WHERE playerId = :playerId")
+    suspend fun getPlayer(playerId: Long): PlayerEntity?
+
+    @Query("UPDATE players SET playerId = :newId WHERE playerId = :oldId")
+    suspend fun changePlayerId(oldId: Long, newId: Long)
 
     // ---------- Live scoring: atomic multi-row writes ----------
     // Each of these bundles what used to be 2-3 separate DAO calls from ScoringViewModel into
@@ -234,7 +344,10 @@ interface CricketDao {
     /** Appends the ball's audit-log row and applies its resulting score to the innings, atomically. */
     @Transaction
     suspend fun recordBall(ballEvent: BallEventEntity, updatedInnings: InningsEntity) {
-        insertBallEvent(ballEvent)
+        // Unique across phones, and always after the previous ball even if this phone's clock is
+        // behind the phone that scored it (ball order = ballId order).
+        val previous = getLastBallEvent(ballEvent.inningsId)?.ballId ?: 0L
+        insertBallEvent(ballEvent.copy(ballId = maxOf(UniqueId.next(), previous + 1)))
         updateInnings(updatedInnings)
     }
 
@@ -265,7 +378,7 @@ interface CricketDao {
         updatedMatch: MatchEntity
     ): Long? {
         updateInnings(completedInnings)
-        val nextInningsId = nextInnings?.let { insertInnings(it) }
+        val nextInningsId = nextInnings?.let { insertInnings(it.copy(inningsId = UniqueId.next())) }
         updateMatch(updatedMatch)
         return nextInningsId
     }
@@ -310,7 +423,7 @@ interface CricketDao {
             val localId = when {
                 existing != null -> existing.squadId
                 includeSquads -> {
-                    val newId = insertSquad(squad.copy(squadId = 0))
+                    val newId = insertSquad(squad.copy(squadId = UniqueId.next()))
                     localSquads += squad.copy(squadId = newId)
                     squadsAdded++
                     newId
@@ -327,7 +440,7 @@ interface CricketDao {
                     getPlayersForSquad(localSquadId).map { norm(it.name) }.toMutableSet()
                 }
                 if (norm(player.name) in names) continue
-                insertPlayer(player.copy(playerId = 0, squadId = localSquadId))
+                insertPlayer(player.copy(playerId = UniqueId.next(), squadId = localSquadId))
                 names += norm(player.name)
                 playersAdded++
             }
@@ -365,21 +478,26 @@ interface CricketDao {
                     matchesAdded++
                 }
 
-                // shareCode is deliberately dropped: it's the sender's live Room/Cloud Sync
+                // The sender's shareCode is deliberately dropped: it's the sender's live Room/Cloud Sync
                 // code, and keeping it would make this device push this (old) match over
                 // whatever is currently live in that room.
                 val newMatchId = insertMatch(
                     match.copy(
-                        matchId = 0,
+                        // A newer copy of a match this phone already has keeps its id and shared
+                        // code, so opening it still finds the live match it belongs to.
+                        matchId = duplicate?.matchId ?: UniqueId.next(),
+                        enteredBy = match.enteredBy ?: duplicate?.enteredBy,
+                        liveCode = match.liveCode ?: duplicate?.liveCode,
+                        originDeviceId = match.originDeviceId ?: duplicate?.originDeviceId,
                         teamASquadId = match.teamASquadId?.let { squadIdMap[it] },
                         teamBSquadId = match.teamBSquadId?.let { squadIdMap[it] },
-                        shareCode = null
+                        shareCode = duplicate?.shareCode
                     )
                 )
                 for (inn in incomingInnings.sortedBy { it.inningsNumber }) {
                     val newInningsId = insertInnings(
                         inn.copy(
-                            inningsId = 0,
+                            inningsId = UniqueId.next(),
                             matchId = newMatchId,
                             battingSquadId = inn.battingSquadId?.let { squadIdMap[it] },
                             bowlingSquadId = inn.bowlingSquadId?.let { squadIdMap[it] }
@@ -387,7 +505,7 @@ interface CricketDao {
                     )
                     ballsByInnings[inn.inningsId].orEmpty()
                         .sortedBy { it.ballId }
-                        .forEach { ball -> insertBallEvent(ball.copy(ballId = 0, inningsId = newInningsId)) }
+                        .forEach { ball -> insertBallEvent(ball.copy(ballId = UniqueId.next(), inningsId = newInningsId)) }
                 }
             }
 
@@ -412,7 +530,7 @@ interface CricketDao {
      *  together), just without an existing innings to also mark completed here. */
     @Transaction
     suspend fun startSuperOverAtomic(newInnings: InningsEntity, updatedMatch: MatchEntity): Long {
-        val newInningsId = insertInnings(newInnings)
+        val newInningsId = insertInnings(newInnings.copy(inningsId = UniqueId.next()))
         updateMatch(updatedMatch)
         return newInningsId
     }

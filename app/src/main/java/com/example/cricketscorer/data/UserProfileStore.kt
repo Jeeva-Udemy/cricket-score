@@ -68,10 +68,17 @@ object UserProfileStore {
             .apply()
     }
 
-    fun isOnboarded(c: Context): Boolean = prefs(c).getBoolean(KEY_ONBOARDED, false)
+    /** Login is mandatory: name, a valid mobile number and a valid email must all be filled in.
+     *  Phones that skipped this in an older version are asked once, with what they had filled in. */
+    fun isLoggedIn(c: Context): Boolean = get(c).let {
+        it.name.isNotBlank() && isValidMobile(it.mobile) && isValidEmail(it.email)
+    }
 
-    /** Lets "Skip" dismiss the first-launch prompt without asking again every time. */
-    fun markOnboarded(c: Context) = prefs(c).edit().putBoolean(KEY_ONBOARDED, true).apply()
+    /** The mobile number this phone has already registered in the team list (see
+     *  TeamHub.registerMember). Different from the profile's number = still to be registered. */
+    fun registeredMobile(c: Context): String = prefs(c).getString("registered_mobile", "") ?: ""
+    fun setRegisteredMobile(c: Context, mobile: String) =
+        prefs(c).edit().putString("registered_mobile", mobile).apply()
 
     // ---- root admin login ----
 
@@ -100,6 +107,15 @@ object UserProfileStore {
 
     fun setPublishedFingerprints(c: Context, map: Map<String, String>) =
         prefs(c).edit().putStringSet(KEY_PUBLISHED, map.map { "${it.key}=${it.value}" }.toSet()).apply()
+
+    /** Same idea for the Admin archive of every match (see sync/MatchArchive). */
+    fun archivedFingerprints(c: Context): Map<String, String> =
+        (prefs(c).getStringSet("archived_fingerprints", emptySet()) ?: emptySet())
+            .mapNotNull { e -> e.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+            .toMap()
+
+    fun setArchivedFingerprints(c: Context, map: Map<String, String>) =
+        prefs(c).edit().putStringSet("archived_fingerprints", map.map { "${it.key}=${it.value}" }.toSet()).apply()
 
     /** Digits only, last 10 digits (drops +91 / leading 0), so "+91 98765 43210" == "09876543210". */
     fun normalizeMobile(raw: String): String {

@@ -128,7 +128,7 @@ fun RoomsScreen(
                 )
             } else {
                 TopAppBar(
-                    title = { Text("Rooms") },
+                    title = { Text("Shared Matches") },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -150,7 +150,7 @@ fun RoomsScreen(
                     viewModel.dismissRoomError()
                     showJoinDialog = true
                 }) {
-                    Icon(Icons.Default.Add, contentDescription = "Create or Join a Room")
+                    Icon(Icons.Default.Add, contentDescription = "Create or join a shared match")
                 }
             }
         }
@@ -172,12 +172,12 @@ fun RoomsScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "No rooms yet",
+                    "No shared matches yet",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "Create a room and share its code (or QR) with another device — you can " +
+                    "Create a shared match and send its code (or QR) to another phone — you can " +
                         "then play several matches back-to-back without re-sharing a code.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,6 +226,10 @@ fun RoomsScreen(
                 awaitingRoomResult = true
                 viewModel.joinRoomByCode(code)
             },
+            onReplace = { code, slot ->
+                awaitingRoomResult = true
+                viewModel.replaceDevice(code, slot)
+            },
             onDismiss = { showJoinDialog = false },
             onDismissError = { viewModel.dismissRoomError() }
         )
@@ -234,10 +238,10 @@ fun RoomsScreen(
     if (showDeleteConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Delete Room(s)") },
+            title = { Text("Delete shared match(es)") },
             text = {
                 Text(
-                    "Are you sure you want to delete ${selectedRoomCodes.size} selected room(s)? " +
+                    "Are you sure you want to delete ${selectedRoomCodes.size} selected shared match(es)? " +
                         "Every match played inside them will be deleted too, on this device and " +
                         "in the cloud. This action cannot be undone."
                 )
@@ -301,7 +305,7 @@ private fun RoomListCard(
                     if (room.myTeam != null && room.otherTeam != null) {
                         "${room.myTeam} vs ${room.otherTeam}"
                     } else {
-                        "Room ${room.roomCode}"
+                        "Shared Match ${room.roomCode}"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
@@ -344,6 +348,7 @@ private fun CreateOrJoinRoomDialog(
     roomState: RoomUiState,
     onCreateRoom: () -> Unit,
     onJoinRoom: (String) -> Unit,
+    onReplace: (code: String, slot: Int) -> Unit,
     onDismiss: () -> Unit,
     onDismissError: () -> Unit
 ) {
@@ -378,7 +383,7 @@ private fun CreateOrJoinRoomDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create or Join a Room") },
+        title = { Text("Shared Match") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (working) {
@@ -389,13 +394,13 @@ private fun CreateOrJoinRoomDialog(
                     }
                 } else {
                     Text(
-                        "Create a room and share its code with the other phone — one per " +
+                        "Create a shared match and send its code to the other phone — one per " +
                             "team. You can then play several matches back-to-back without " +
                             "re-sharing a code.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Button(onClick = onCreateRoom, modifier = Modifier.fillMaxWidth()) {
-                        Text("Create Room")
+                        Text("Create Shared Match")
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -415,7 +420,7 @@ private fun CreateOrJoinRoomDialog(
                     ) {
                         Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.width(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Scan Room Code")
+                        Text("Scan Code")
                     }
                     scanModulePercent?.let { percent ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -433,7 +438,7 @@ private fun CreateOrJoinRoomDialog(
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it.uppercase() },
-                        label = { Text("Room Code") },
+                        label = { Text("Match Code") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         modifier = Modifier.fillMaxWidth()
@@ -443,12 +448,13 @@ private fun CreateOrJoinRoomDialog(
                         enabled = code.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Join Room")
+                        Text("Join Shared Match")
                     }
                     scanError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                (roomState as? RoomUiState.Full)?.let { ReplacePhoneCard(it, onReplace) }
                 (roomState as? RoomUiState.Error)?.let {
                     Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = onDismissError) { Text("Try Again") }
@@ -458,4 +464,24 @@ private fun CreateOrJoinRoomDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text("Close") } }
     )
+}
+
+/**
+ * Both places in a shared match are taken. A phone whose battery died can't tap Exit, so its
+ * place can be taken over from here.
+ */
+@Composable
+internal fun ReplacePhoneCard(state: RoomUiState.Full, onReplace: (code: String, slot: Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "2 phones are already in ${state.roomCode}. If one of them is dead or can't continue, " +
+                "take its place with this phone:",
+            style = MaterialTheme.typography.bodySmall
+        )
+        listOf(1, 2).forEach { slot ->
+            OutlinedButton(onClick = { onReplace(state.roomCode, slot) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Replace ${state.info.teamOfSlot(slot)?.let { "$it's phone" } ?: "phone $slot"}")
+            }
+        }
+    }
 }

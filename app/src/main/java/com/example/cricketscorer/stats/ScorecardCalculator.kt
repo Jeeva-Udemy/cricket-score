@@ -52,15 +52,29 @@ object ScorecardCalculator {
 
     fun dismissalText(ball: BallEventEntity): String {
         val bowler = ball.bowlerName.trim()
+        val fielder = ball.fielderName.trim()
         return when (ball.wicketType) {
             WicketType.BOWLED -> "b $bowler"
-            WicketType.CAUGHT -> "ct b $bowler"
+            WicketType.CAUGHT -> when {
+                fielder.isBlank() -> "ct b $bowler"
+                fielder.equals(bowler, ignoreCase = true) -> "c & b $bowler"
+                else -> "c $fielder b $bowler"
+            }
             WicketType.LBW -> "lbw b $bowler"
-            WicketType.RUN_OUT -> "run out"
-            WicketType.STUMPED -> "st b $bowler"
+            WicketType.RUN_OUT -> {
+                val fielders = listOf(fielder, ball.fielder2Name.trim()).filter { it.isNotBlank() }
+                if (fielders.isEmpty()) "run out" else "run out (${fielders.joinToString("/")})"
+            }
+            WicketType.STUMPED -> if (fielder.isBlank()) "st b $bowler" else "st $fielder b $bowler"
             WicketType.HIT_WICKET -> "hit wicket b $bowler"
             WicketType.NONE -> "out"
         }
+    }
+
+    /** One-line description of a wicket ball for the Overs lists. */
+    fun wicketLabel(ball: BallEventEntity): String {
+        val runs = if (ball.wicketType == WicketType.RUN_OUT && ball.runsScored > 0) " +${ball.runsScored}" else ""
+        return "Wicket: ${dismissedName(ball)} — ${dismissalText(ball)}$runs"
     }
 
     fun battingLines(innings: InningsEntity, balls: List<BallEventEntity>): List<BattingLine> {

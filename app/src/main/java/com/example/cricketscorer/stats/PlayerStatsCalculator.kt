@@ -5,6 +5,7 @@ import com.example.cricketscorer.data.InningsEntity
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.model.ExtraType
+import com.example.cricketscorer.model.WicketType
 
 /**
  * Turns raw ball-by-ball data (the same [BallEventEntity] rows Undo relies on) into the
@@ -43,7 +44,9 @@ object PlayerStatsCalculator {
         val fours: Int = 0,
         val sixes: Int = 0,
         val highScore: Int = 0,
-        val highScoreNotOut: Boolean = false
+        val highScoreNotOut: Boolean = false,
+        val fifties: Int = 0,
+        val hundreds: Int = 0
     ) {
         val strikeRate: Double get() = if (ballsFaced == 0) 0.0 else runs * 100.0 / ballsFaced
 
@@ -76,6 +79,11 @@ object PlayerStatsCalculator {
         val average: Double? get() = if (wickets == 0) null else runsConceded.toDouble() / wickets
     }
 
+    /** Dismissals this player took part in as a fielder / wicketkeeper. */
+    data class FieldingStats(val catches: Int = 0, val stumpings: Int = 0, val runOuts: Int = 0) {
+        val total: Int get() = catches + stumpings + runOuts
+    }
+
     data class PlayerCareerStats(
         val playerName: String,
         /** req: "sometimes a single player can play for multiple teams" — every distinct team
@@ -91,7 +99,8 @@ object PlayerStatsCalculator {
         /** The team this player entry belongs to (what a merge row points at). */
         val team: String = teams.firstOrNull() ?: "",
         /** Other spellings that were merged into this player (for display). */
-        val mergedNames: Set<String> = emptySet()
+        val mergedNames: Set<String> = emptySet(),
+        val fielding: FieldingStats = FieldingStats()
     )
 
     /**
@@ -120,6 +129,8 @@ object PlayerStatsCalculator {
         var sixes = 0
         var highScore = 0
         var highScoreNotOut = false
+        var fifties = 0
+        var hundreds = 0
     }
 
     private class MutableBowling {
@@ -167,6 +178,7 @@ object PlayerStatsCalculator {
         val identities = mutableMapOf<String, Identity>()
         val battingByPlayer = mutableMapOf<String, MutableBatting>()
         val bowlingByPlayer = mutableMapOf<String, MutableBowling>()
+        val fieldingByPlayer = mutableMapOf<String, FieldingStats>()
 
         /** Resolves a raw (name, team) to its identity key, recording how it was spelt. */
         fun identify(rawName: String, rawTeam: String, matchId: Long): String {
@@ -249,6 +261,7 @@ object PlayerStatsCalculator {
                 stats.ballsFaced += agg.balls
                 stats.fours += agg.fours
                 stats.sixes += agg.sixes
+                if (agg.runs >= 100) stats.hundreds++ else if (agg.runs >= 50) stats.fifties++
                 if (agg.runs > stats.highScore || (agg.runs == stats.highScore && !agg.out && !stats.highScoreNotOut)) {
                     stats.highScore = agg.runs
                     stats.highScoreNotOut = !agg.out
@@ -278,9 +291,29 @@ object PlayerStatsCalculator {
                 val figures = BowlingFigures(agg.wickets, agg.runs)
                 if (stats.bestFigures == null || figures > stats.bestFigures!!) stats.bestFigures = figures
             }
+
+            // ---- Fielding: catches, stumpings and run-outs, credited to the named fielder(s) ----
+            fun credit(rawName: String, add: (FieldingStats) -> FieldingStats) {
+                if (rawName.isBlank()) return
+                val key = identify(rawName, inn.bowlingTeam, match.matchId)
+                fieldingByPlayer[key] = add(fieldingByPlayer[key] ?: FieldingStats())
+            }
+            balls.filter { it.isWicket }.forEach { b ->
+                when (b.wicketType) {
+                    WicketType.CAUGHT -> credit(b.fielderName) { it.copy(catches = it.catches + 1) }
+                    WicketType.STUMPED -> credit(b.fielderName) { it.copy(stumpings = it.stumpings + 1) }
+                    WicketType.RUN_OUT -> {
+                        credit(b.fielderName) { it.copy(runOuts = it.runOuts + 1) }
+                        if (!b.fielder2Name.trim().equals(b.fielderName.trim(), ignoreCase = true)) {
+                            credit(b.fielder2Name) { it.copy(runOuts = it.runOuts + 1) }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
         }
 
-        val allKeys = battingByPlayer.keys + bowlingByPlayer.keys
+        val allKeys = battingByPlayer.keys + bowlingByPlayer.keys + fieldingByPlayer.keys
         return allKeys.map { key ->
             val id = identities.getValue(key)
             val b = battingByPlayer[key]
@@ -304,7 +337,9 @@ object PlayerStatsCalculator {
                     fours = b?.fours ?: 0,
                     sixes = b?.sixes ?: 0,
                     highScore = b?.highScore ?: 0,
-                    highScoreNotOut = b?.highScoreNotOut ?: false
+                    highScoreNotOut = b?.highScoreNotOut ?: false,
+                    fifties = b?.fifties ?: 0,
+                    hundreds = b?.hundreds ?: 0
                 ),
                 bowling = BowlingStats(
                     inningsBowled = bowl?.inningsBowled ?: 0,
@@ -315,7 +350,8 @@ object PlayerStatsCalculator {
                 ),
                 playerKey = key,
                 team = team,
-                mergedNames = id.rawNames.filter { PlayerIdentity.keyPart(it) != PlayerIdentity.keyPart(name) }.toSet()
+                mergedNames = id.rawNames.filter { PlayerIdentity.keyPart(it) != PlayerIdentity.keyPart(name) }.toSet(),
+                fielding = fieldingByPlayer[key] ?: FieldingStats()
             )
         }.sortedWith(compareBy({ it.playerName.lowercase() }, { it.team.lowercase() }))
     }

@@ -5,6 +5,7 @@ import com.example.cricketscorer.data.BackupDataScope
 import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.CloudDeviceIdStore
 import com.example.cricketscorer.data.CricketRepository
+import com.example.cricketscorer.data.DeviceMatchRoleStore
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.data.TeamRole
@@ -52,6 +53,67 @@ class TeamSyncManager(
         return runCatching { TeamHub.getMember(mobile)?.role }
             .onSuccess { UserProfileStore.setCachedRole(context, it) }
             .getOrElse { UserProfileStore.cachedRole(context) }
+    }
+
+    /**
+     * Makes sure the logged-in number is in the team list (as User if it's new — see
+     * [TeamHub.registerMember]). Done once per number; retried on the next app open when the
+     * phone was offline at login.
+     */
+    suspend fun registerIfNeeded() {
+        val profile = UserProfileStore.get(context)
+        if (!UserProfileStore.isLoggedIn(context)) return
+        if (UserProfileStore.registeredMobile(context) == profile.mobile) return
+        val role = TeamHub.registerMember(profile.mobile, profile.name)
+        UserProfileStore.setCachedRole(context, role)
+        UserProfileStore.setRegisteredMobile(context, profile.mobile)
+    }
+
+    // ---------- Admin archive: every match from every phone ----------
+
+    /** Uploads every local match that changed since this phone last archived it. Any role. */
+    suspend fun archiveChanged() = archiveLock.withLock {
+        val all = repository.getFullBackupSnapshot(BackupDataScope.MATCH)
+        val inningsByMatch = all.innings.groupBy { it.matchId }
+        val ballCount = all.ballEvents.groupingBy { it.inningsId }.eachCount()
+        for (match in all.matches) {
+            val innings = inningsByMatch[match.matchId].orEmpty().sortedBy { it.inningsNumber }
+            val balls = innings.sumOf { ballCount[it.inningsId] ?: 0 }
+            archiveLocked(match, innings, balls)
+        }
+    }
+
+    /** Archives one match while it is being scored: at most every 2 minutes, and always when it
+     *  ends (opening the app catches up on anything left). Never throws. */
+    suspend fun archiveMatchNow(matchId: Long) {
+        runCatching {
+            archiveLock.withLock {
+                val snapshot = repository.getSnapshotForMatch(matchId)
+                val match = snapshot.matches.firstOrNull() ?: return
+                val now = System.currentTimeMillis()
+                if (!match.isCompleted && now - (lastArchived[matchId] ?: 0L) < ARCHIVE_EVERY_MS) return
+                archiveLocked(match, snapshot.innings.sortedBy { it.inningsNumber }, snapshot.ballEvents.size)
+                lastArchived[matchId] = now
+            }
+        }
+    }
+
+    private suspend fun archiveLocked(
+        match: com.example.cricketscorer.data.MatchEntity,
+        innings: List<com.example.cricketscorer.data.InningsEntity>,
+        balls: Int
+    ) {
+        if (balls == 0) return
+        val key = TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName)
+        val fp = matchFingerprint(match, innings, balls)
+        if (UserProfileStore.archivedFingerprints(context)[key] == fp) return
+        MatchArchive.upload(
+            key, repository.getSnapshotForMatch(match.matchId),
+            CloudDeviceIdStore.getDeviceId(context), UserProfileStore.get(context)
+        )
+        UserProfileStore.setArchivedFingerprints(
+            context, UserProfileStore.archivedFingerprints(context) + (key to fp)
+        )
     }
 
     private fun publisherId(): String =
@@ -110,6 +172,12 @@ class TeamSyncManager(
             val fp = matchFingerprint(match, innings, balls)
             if (done[key] == fp) continue
             val snapshot = repository.getSnapshotForMatch(match.matchId).copy(playerMerges = all.playerMerges)
+            // An unfinished match may have been continued on another phone while this one was
+            // off — never put this phone's older copy over it (the next download updates it).
+            if (!match.isCompleted && runCatching {
+                    MatchArchive.hasNewer(key, MatchArchive.lastBallAt(snapshot), CloudDeviceIdStore.getDeviceId(context))
+                }.getOrDefault(false)
+            ) continue
             TeamHub.publishMatch(key, snapshot, publisher)
             done[key] = fp
             count++
@@ -147,7 +215,12 @@ class TeamSyncManager(
                 // the match's room may now publish that room match too.
                 val inThisRoom = match.shareCode != null &&
                     RoomStore.getActiveRoom(context)?.roomCode == match.shareCode
-                if (!roleCanPublish && !inThisRoom) return
+                // A phone that took over a team match (the original one died) must finish the
+                // team's copy too, whatever this person's role.
+                val tookOverTeamMatch = !roleCanPublish && !inThisRoom &&
+                    DeviceMatchRoleStore.isTakenOver(context, matchId) &&
+                    TeamHub.matchExists(TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName))
+                if (!roleCanPublish && !inThisRoom && !tookOverTeamMatch) return
                 val innings = snapshot.innings.sortedBy { it.inningsNumber }
                 val balls = snapshot.ballEvents.size
                 if (balls == 0) return
@@ -174,6 +247,9 @@ class TeamSyncManager(
     companion object {
         /** One upload at a time, so the fingerprint map is never overwritten by a racing job. */
         private val publishLock = Mutex()
+        private val archiveLock = Mutex()
+        private val lastArchived = ConcurrentHashMap<Long, Long>()
+        private const val ARCHIVE_EVERY_MS = 2 * 60_000L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val pending = ConcurrentHashMap<Long, Job>()
 
@@ -187,6 +263,7 @@ class TeamSyncManager(
             val job = scope.launch {
                 delay(delayMs)
                 manager.publishMatchNow(matchId)
+                manager.archiveMatchNow(matchId)
             }
             pending[matchId] = job
             job.invokeOnCompletion { pending.remove(matchId, job) }

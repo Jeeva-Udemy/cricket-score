@@ -48,6 +48,35 @@ object TeamHub {
         return Member(mobile, doc.getString("name") ?: "", role, doc.getString("addedBy") ?: "")
     }
 
+    /**
+     * Login: puts [mobile] in the team list as a User, unless it is already there — an existing
+     * Manager / Admin / User keeps the role they have. Someone an Admin removed stays removed
+     * (null) until an Admin or Manager adds them again. Returns the role now in force.
+     */
+    suspend fun registerMember(mobile: String, name: String): TeamRole? {
+        val ref = members().document(mobile)
+        val role = db().runTransaction { t ->
+            val doc = t.get(ref)
+            if (doc.exists()) {
+                if (doc.getString("name").isNullOrBlank()) t.set(ref, mapOf("name" to name), SetOptions.merge())
+                doc.getString("role").orEmpty()
+            } else {
+                t.set(
+                    ref,
+                    mapOf(
+                        "mobile" to mobile,
+                        "name" to name,
+                        "role" to TeamRole.USER.name,
+                        "addedBy" to "login",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                TeamRole.USER.name
+            }
+        }.await()
+        return TeamRole.parse(role)
+    }
+
     fun listenMembers(onChange: (List<Member>) -> Unit): ListenerRegistration =
         members().addSnapshotListener { snap, error ->
             if (error != null || snap == null) return@addSnapshotListener
@@ -73,7 +102,12 @@ object TeamHub {
     }
 
     suspend fun removeMember(mobile: String) {
-        members().document(mobile).delete().await()
+        // Kept as "REMOVED" (not a role, so no access and not listed) instead of deleted:
+        // otherwise the next login would simply add the person back as a User.
+        members().document(mobile).set(
+            mapOf("role" to "REMOVED", "updatedAt" to FieldValue.serverTimestamp()),
+            SetOptions.merge()
+        ).await()
     }
 
     // ---------------------------------------------------------------- data
@@ -94,6 +128,8 @@ object TeamHub {
             )
         ).await()
     }
+
+    suspend fun matchExists(key: String): Boolean = matches().document(key).get().await().exists()
 
     /** Admin clean-up (e.g. test matches): removes a published match so it no longer shows on
      *  the web dashboard and is never pulled down by other phones. */

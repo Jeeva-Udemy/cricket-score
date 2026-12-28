@@ -46,6 +46,9 @@ sealed class RoomUiState {
         val currentMatchId: Long? = null
     ) : RoomUiState()
     data class Error(val message: String) : RoomUiState()
+    /** Both places are taken. If one of those phones died it can't tap Exit, so offer to take
+     *  its place — see [RoomsViewModel.replaceDevice]. */
+    data class Full(val roomCode: String, val info: CloudSync.RoomInfo) : RoomUiState()
 }
 
 /**
@@ -137,7 +140,19 @@ class RoomsViewModel(
         runCatching { attachRoomListener(active.roomCode, active.slot) }
         viewModelScope.launch {
             runCatching { CloudSync.fetchRoom(active.roomCode) }
-                .onSuccess { info -> if (info != null) applyRoomInfo(active.roomCode, active.slot, info) }
+                .onSuccess { info ->
+                    if (info == null) return@onSuccess
+                    val holder = info.deviceInSlot(active.slot)
+                    if (holder != null && holder != deviceId) {
+                        // Another phone took this one's place while it was off.
+                        roomListener?.remove()
+                        roomListener = null
+                        RoomStore.clearActiveRoom(appContext)
+                        _roomState.value = RoomUiState.NotInRoom
+                    } else {
+                        applyRoomInfo(active.roomCode, active.slot, info)
+                    }
+                }
         }
     }
 
@@ -155,7 +170,7 @@ class RoomsViewModel(
                 }
                 .onFailure {
                     _roomState.value = RoomUiState.Error(
-                        it.message ?: "Couldn't create a room. Check your connection and try again."
+                        it.message ?: "Couldn't create the shared match. Check your connection and try again."
                     )
                 }
         }
@@ -165,15 +180,21 @@ class RoomsViewModel(
      *  its QR code), or to rejoin a room from this device's own history. Claims whichever slot
      *  is free (or this device's own slot, if it already had one) — see [CloudSync.joinRoom]
      *  for the "room is full" case. */
-    fun joinRoomByCode(rawCode: String) {
+    fun joinRoomByCode(rawCode: String) = join(rawCode, replaceSlot = null)
+
+    /** Takes the place of the phone in [slot] (its battery died, it was lost, ...). That phone
+     *  becomes view-only if it comes back. */
+    fun replaceDevice(roomCode: String, slot: Int) = join(roomCode, replaceSlot = slot)
+
+    private fun join(rawCode: String, replaceSlot: Int?) {
         val code = rawCode.trim().uppercase()
         if (code.isBlank()) {
-            _roomState.value = RoomUiState.Error("Enter the room code.")
+            _roomState.value = RoomUiState.Error("Enter the match code.")
             return
         }
         _roomState.value = RoomUiState.Working
         viewModelScope.launch {
-            runCatching { CloudSync.joinRoom(code, deviceId) }
+            runCatching { CloudSync.joinRoom(code, deviceId, replaceSlot) }
                 .onSuccess { result ->
                     when (result) {
                         is CloudSync.JoinRoomResult.Joined -> {
@@ -186,17 +207,16 @@ class RoomsViewModel(
                             applyRoomInfo(code, result.slot, result.info)
                             attachRoomListener(code, result.slot)
                         }
-                        CloudSync.JoinRoomResult.Full -> _roomState.value = RoomUiState.Error(
-                            "Room \"$code\" already has 2 devices. Ask a teammate to exit first."
-                        )
+                        is CloudSync.JoinRoomResult.Full ->
+                            _roomState.value = RoomUiState.Full(code, result.info)
                         CloudSync.JoinRoomResult.NotFound -> _roomState.value = RoomUiState.Error(
-                            "No room found for code \"$code\". Double-check it on the other phone."
+                            "No shared match found for code \"$code\". Double-check it on the other phone."
                         )
                     }
                 }
                 .onFailure {
                     _roomState.value = RoomUiState.Error(
-                        it.message ?: "Couldn't reach the room. Check your connection and try again."
+                        it.message ?: "Couldn't reach the shared match. Check your connection and try again."
                     )
                 }
         }

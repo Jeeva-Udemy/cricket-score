@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.LiveTv
@@ -80,6 +81,7 @@ fun HomeScreen(
     onOpenMatch: (matchId: Long) -> Unit,
     onManageSquads: () -> Unit,
     onPlayerStats: () -> Unit = {},
+    onPlayerProfiles: () -> Unit = {},
     onRankings: () -> Unit = {},
     onLiveMatches: () -> Unit = {},
     onMatchHistory: () -> Unit = {},
@@ -96,7 +98,6 @@ fun HomeScreen(
     val resyncScope by viewModel.resyncScope.collectAsState()
     var showBackupDialog by remember { mutableStateOf(false) }
     val shareState by viewModel.shareState.collectAsState()
-    val needsOnboarding by viewModel.needsOnboarding.collectAsState()
     val availableUpdate by viewModel.availableUpdate.collectAsState()
     val teamSyncMessage by viewModel.teamSyncMessage.collectAsState()
     val context = LocalContext.current
@@ -177,7 +178,7 @@ fun HomeScreen(
             // every home-screen action shares the same look (previously those two were
             // full-width OutlinedButtons below the grid, styled differently from the rest).
             // req: Rooms now have their own dedicated screen (see RoomsScreen) instead of a
-            // dialog/banner living on Home — the "Room" tile just navigates there.
+            // dialog/banner living on Home — the "Shared Match" tile just navigates there.
             val actions = listOf(
                 HomeAction("Start Match", Icons.Default.SportsCricket, Color(0xFFDCEFD9), onStartNewMatch),
                 HomeAction("Add Team", Icons.Default.Groups, Color(0xFFDCE8FB), onManageSquads),
@@ -185,10 +186,12 @@ fun HomeScreen(
                 // inline list on the home page.
                 HomeAction("Match History", Icons.Default.History, Color(0xFFF6DCEF), onMatchHistory),
                 HomeAction("Player Stats", Icons.Default.Person, Color(0xFFDCF1F5), onPlayerStats),
+                // Photo, details and career of every player (Cricbuzz-style profiles).
+                HomeAction("Player Profiles", Icons.Default.AccountBox, Color(0xFFE8E0FA), onPlayerProfiles),
                 HomeAction("Rankings", Icons.Default.Leaderboard, Color(0xFFDCF1F5), onRankings),
                 HomeAction("Live Match", Icons.Default.LiveTv, Color(0xFFFBDCDC), onLiveMatches),
                 HomeAction("Backup & Resync", Icons.Default.CloudSync, Color(0xFFFBE9D0), { showBackupDialog = true }),
-                HomeAction("Room", Icons.Default.GroupAdd, Color(0xFFDCE8FB), onOpenRooms),
+                HomeAction("Shared Match", Icons.Default.GroupAdd, Color(0xFFDCE8FB), onOpenRooms),
                 // Share matches + squads with a teammate who just installed the app.
                 HomeAction("Share Data", Icons.Default.Share, Color(0xFFDCEFD9), onOpenShareData),
                 // Overall Dashboard: head-to-head, team records and Top-10 players as graphs.
@@ -259,18 +262,6 @@ fun HomeScreen(
             }
         )
     }
-    if (needsOnboarding) {
-        ProfileDialog(
-            title = "Welcome to Wickt",
-            intro = "Enter your mobile number so your team can share matches and squads with you, " +
-                "and your Gmail to get new versions of the app automatically.",
-            initial = com.example.cricketscorer.data.UserProfileStore.get(context),
-            dismissLabel = "Skip for now",
-            onSave = { n, m, e -> viewModel.completeOnboarding(n, m, e) },
-            onDismiss = { viewModel.skipOnboarding() }
-        )
-    }
-
     ShareDataStatusDialogs(
         state = shareState,
         onConfirmImport = { viewModel.confirmImport(it) },
@@ -420,7 +411,7 @@ private fun BackupResyncDialog(
                 if (!isSignedIn) {
                     Text(
                         "Connect a Google account once — after that, ALL your app data (matches, " +
-                            "teams, rooms, player merges, profile and settings) backs up to " +
+                            "teams, shared matches, player merges, profile and settings) backs up to " +
                             "Google Drive automatically, just like a WhatsApp chat backup.",
                         style = MaterialTheme.typography.bodySmall
                     )

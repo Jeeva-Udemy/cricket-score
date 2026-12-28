@@ -33,7 +33,8 @@ import kotlin.math.roundToInt
 @Composable
 fun PlayerStatsScreen(
     viewModel: PlayerStatsViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenPlayer: (name: String, team: String) -> Unit = { _, _ -> }
 ) {
     val players by viewModel.players.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -74,7 +75,8 @@ fun PlayerStatsScreen(
                         onToggle = { viewModel.toggleSelection(it) },
                         onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) {
                             { viewModel.revertPlayer(player) }
-                        } else null
+                        } else null,
+                        onOpen = { onOpenPlayer(player.playerName, player.team) }
                     ) {
                         PlayerStatsCard(player)
                     }
@@ -133,6 +135,13 @@ internal fun PlayerStatsCard(player: PlayerStatsCalculator.PlayerCareerStats) {
                     "Econ ${bo.economy?.let { formatDecimal(it) } ?: "-"} • " +
                     "Avg ${bo.average?.let { formatDecimal(it) } ?: "-"} • " +
                     "Best ${bo.bestFigures ?: "-"}",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (player.fielding.total > 0) {
+            val f = player.fielding
+            Text(
+                "Field: ${f.catches} catches • ${f.stumpings} stumpings • ${f.runOuts} run outs",
                 style = MaterialTheme.typography.bodySmall
             )
         }

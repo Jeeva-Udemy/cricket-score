@@ -32,5 +32,15 @@ data class MatchEntity(
     /** req #3: true once a Super Over has been played on this match (win/loss decided by it,
      *  or the Super Over itself tied and another was needed) — set the moment one is started,
      *  kept true even if it's later undone, so Match History can badge it either way. */
-    val wasSuperOver: Boolean = false
+    val wasSuperOver: Boolean = false,
+    /** Name of the person who created this match (their login name). Travels with the match, so
+     *  the Admin's "All phones" history can show who entered it. Null for older matches. */
+    val enteredBy: String? = null,
+    /** Where this match is mirrored live in Firestore: the shared-match code, or a private
+     *  "L<device>_<id>" code for a match scored on one phone. Travels with the match, so any
+     *  other phone that has a copy can find the live score and continue scoring it. */
+    val liveCode: String? = null,
+    /** [CloudDeviceIdStore] id of the phone that created the match. A phone holding a copy of
+     *  someone else's match shows it view-only until it takes over the scoring. */
+    val originDeviceId: String? = null
 )

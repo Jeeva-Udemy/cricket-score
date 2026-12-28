@@ -31,5 +31,15 @@ object DeviceMatchRoleStore {
         prefs.edit().putString(key(matchId), teamName).apply()
     }
 
+    /** This phone took over the scoring of [matchId] from another phone (see ScoringTakeover). */
+    fun markTakenOver(context: Context, matchId: Long) {
+        // Any team remembered for this id belonged to a different match.
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("taken_$matchId", true).remove(key(matchId)).apply()
+    }
+
+    fun isTakenOver(context: Context, matchId: Long): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("taken_$matchId", false)
+
     private fun key(matchId: Long) = "match_$matchId"
 }

@@ -25,6 +25,22 @@ service cloud.firestore {
     match /team_squads/{publisher} {
       allow read, write: if true;
     }
+    // Player Profiles: details + thumbnail, and the full photo. The app enforces who may edit
+    // (Admin / Manager everyone, a User only their own profile).
+    match /player_profiles/{id} {
+      allow read, write: if true;
+    }
+    match /player_photos/{id} {
+      allow read, write: if true;
+    }
+    // Admin's "All phones" match history: every phone uploads its matches here; only the
+    // Admin screens read them.
+    match /match_index/{matchKey} {
+      allow read, write: if true;
+    }
+    match /match_archive/{matchKey} {
+      allow read, write: if true;
+    }
     // Live Match tab: tiny score summaries of matches being played right now. Any installed
     // phone may read the list; phones write their own room's summary (same no-login model).
     match /live_scores/{roomCode} {
