@@ -230,7 +230,10 @@ data class BackupSnapshot(
     val playerMerges: List<PlayerMergeEntity> = emptyList(),
     /** Backup & Resync only: everything outside the database (rooms list, profile, remembered
      *  names, ...) as JSON — see backup/AppSettingsBackup. Null everywhere else. */
-    val appSettings: String? = null
+    val appSettings: String? = null,
+    /** matchId -> who else played (only fielded). Filled in for the stats by sync/AllMatches; not
+     *  part of any backup or shared file. */
+    val lineups: Map<Long, com.example.cricketscorer.stats.Lineup> = emptyMap()
 )
 
 /** Outcome of importing a teammate's shared data file, shown to the user afterwards. */

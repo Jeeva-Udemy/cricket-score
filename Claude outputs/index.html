@@ -119,6 +119,19 @@ th{color:var(--mut);font-weight:700;font-size:13px}
 .no{color:var(--gt);font-weight:700}.out{color:var(--mut)}
 #rankT th:nth-child(1),#rankT td:nth-child(1){width:44px;min-width:44px;max-width:44px;padding-left:4px;padding-right:4px;text-align:center}
 #rankT th:nth-child(2),#rankT td:nth-child(2){position:sticky;left:44px;background:var(--card);z-index:1;text-align:left}
+/* long names and team lists wrap, so the numbers always keep their room */
+#rankT th:nth-child(2),#rankT td:nth-child(2){white-space:normal;overflow-wrap:break-word;min-width:104px}
+#rankT tr:hover td{background:var(--hov)}
+@media(max-width:1023px){#rankT th,#rankT td{padding:8px 5px}}
+@media(max-width:600px){#rankT{font-size:14px}#rankT th{font-size:12px}
+#rankT th:nth-child(1),#rankT td:nth-child(1){width:32px;min-width:32px;max-width:32px;padding:8px 0}
+#rankT th:nth-child(2),#rankT td:nth-child(2){left:32px;min-width:92px}}
+.pls{display:grid;margin-top:8px}
+.pl{display:flex;align-items:center;gap:10px;min-height:40px;border-bottom:1px solid var(--line)}
+.pl span{flex:1;min-width:0;overflow-wrap:anywhere}.pl small{color:var(--mut)}
+.pl input{width:20px;height:20px;accent-color:var(--acc)}.pl:not(.on) span{color:var(--mut)}
+.addp{margin:12px 0 0}.addp input{flex:1;min-width:0;font:400 15px Lato,sans-serif;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}.note{margin-bottom:12px;color:var(--mut);font-size:14px}
+[hidden]{display:none!important}
 #rankT .hl{font-weight:900;color:var(--ink)}
 #rankT th.hl{color:var(--acc)}
 .rk{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;font-weight:700;font-size:13px}
@@ -131,6 +144,7 @@ th{color:var(--mut);font-weight:700;font-size:13px}
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 input[type=search],input[type=date]{font:inherit;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .seg{display:inline-flex;gap:6px}
+.tools .seg{flex-wrap:wrap;max-width:100%}
 .seg button,.btn{font:700 14px Lato,sans-serif;min-height:44px;padding:9px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;border-radius:12px}
 .seg button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .res{color:var(--gt);font-weight:700}
@@ -233,9 +247,9 @@ function resolver(list){
   const by=new Map();
   [...list].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).forEach(m=>by.set(key(m.fromName,m.fromTeam),m));
   return (n,t)=>{
-    let cn=clean(n),ct=clean(t);const seen=new Set([key(cn,ct)]);
-    for(let i=0;i<32;i++){const m=by.get(key(cn,ct));if(!m)break;cn=clean(m.toName);ct=clean(m.toTeam);const k=key(cn,ct);if(seen.has(k))break;seen.add(k)}
-    return {n:cn,t:ct};
+    let cn=clean(n),ct=clean(t),merged=false;const seen=new Set([key(cn,ct)]);
+    for(let i=0;i<32;i++){const m=by.get(key(cn,ct));if(!m)break;cn=clean(m.toName);ct=clean(m.toTeam);merged=true;const k=key(cn,ct);if(seen.has(k))break;seen.add(k)}
+    return {n:cn,t:ct,merged};
   };
 }
 const fail=e=>{
@@ -280,7 +294,7 @@ function fromPayload(p){
     const inns=(p.innings||[]).filter(i=>i.matchId===m.matchId).sort((a,b)=>a.inningsNumber-b.inningsNumber);
     const ids=new Set(inns.map(i=>i.inningsId));
     const balls=(p.ballEvents||[]).filter(b=>ids.has(b.inningsId)).sort((a,b)=>a.ballId-b.ballId);
-    return {m,inns,balls};
+    return {m,inns,balls,squads:p.squads,players:p.players};
   });
 }
 
@@ -386,16 +400,18 @@ function renderMatch(){
     $(el).innerHTML=list.map(([k,l])=>`<button class="btn" role="tab" aria-selected="${k===on}" data-k="${k}">${esc(l)}</button>`).join("");
     $$(el+" button").forEach(b=>b.onclick=()=>pick(b.dataset.k))};
   tabs("#mInn",inns.map(i=>[i.inningsNumber,innName(i)]),inn.inningsNumber,k=>{view.inn=+k;renderMatch()});
-  tabs("#mTab",[["card","Scorecard"],["overs","Overs"]],view.tab,k=>{view.tab=k;renderMatch()});
-  $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):oversHTML(inn,balls);
+  tabs("#mTab",[["card","Scorecard"],["overs","Overs"],["team","Players"]],view.tab,k=>{view.tab=k;renderMatch()});
+  $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):view.tab==="team"?playersHTML(view.x):oversHTML(inn,balls);
+  $("#mInn").hidden=view.tab==="team"; /* the list is per match, not per innings */
+  if(view.tab==="team")wirePlayers(view.x);
 }
-/* swipe left / right between Scorecard and Overs (not when a wide table is being scrolled) */
+/* swipe left / right between Scorecard, Overs and Players (not when a wide table is being scrolled) */
 let sx=0,sy=0,sw=false;
 $("#mBody").addEventListener("touchstart",e=>{const t=e.touches[0],sc=e.target.closest(".scroll");sx=t.clientX;sy=t.clientY;sw=!(sc&&sc.scrollWidth>sc.clientWidth+2)},{passive:true});
 $("#mBody").addEventListener("touchend",e=>{
   const t=e.changedTouches[0],dx=t.clientX-sx;
   if(!sw||!view||!view.x||Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(t.clientY-sy))return;
-  const to=dx<0?"overs":"card";if(to!==view.tab){view.tab=to;renderMatch()}
+  const T3=["card","overs","team"],to=T3[T3.indexOf(view.tab)+(dx<0?1:-1)];if(to){view.tab=to;renderMatch()}
 },{passive:true});
 function openDialog(title,html){$("#dT").textContent=title;$("#dB").innerHTML=html;if(!$("#dlg").open)$("#dlg").showModal()}
 $("#dX").onclick=()=>$("#dlg").close();
@@ -444,13 +460,18 @@ setInterval(renderLive,30000);
 
 /* ---------- history ---------- */
 const dayKey=ms=>{const d=new Date(ms);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
-function winner(x){
-  const m=x.m;if(!m.isCompleted)return null;
+/* Winning team (cleaned name) from the innings, or null: a Super Over pair decides a tie, latest
+   pair first. Same as the app's OverallDashboardCalculator.winnerKey. */
+function winKey(x){
+  const pw=(a,b)=>!a||!b||a.totalRuns===b.totalRuns?null:kp((b.totalRuns>a.totalRuns?b:a).battingTeam);
   const reg=x.inns.filter(i=>!i.isSuperOver),so=x.inns.filter(i=>i.isSuperOver);
-  const s=(l,t)=>l.filter(i=>i.battingTeam===t).reduce((a,i)=>a+i.totalRuns,0);
-  let a=s(reg,m.teamAName),b=s(reg,m.teamBName);
-  if(a===b&&so.length){a=s(so,m.teamAName);b=s(so,m.teamBName)}
-  return a===b?"T":a>b?"A":"B";
+  let w=pw(reg[0],reg[1]);
+  for(let i=(so.length>>1)-1;i>=0&&!w;i--)w=pw(so[2*i],so[2*i+1]);
+  return w;
+}
+function winner(x){
+  if(!x.m.isCompleted||x.inns.filter(i=>!i.isSuperOver).length<2)return null;
+  const w=winKey(x);return w===kp(x.m.teamAName)?"A":w===kp(x.m.teamBName)?"B":"T";
 }
 function scoreLine(x){return x.inns.filter(i=>!i.isSuperOver).map(i=>`${esc(i.battingTeam)} ${i.totalRuns}/${i.wickets}`).join(" · ")}
 function renderHist(){
@@ -467,7 +488,7 @@ function renderHist(){
 const ADMIN_HASH="4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2";
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 let isAdmin=false;try{isAdmin=sessionStorage.getItem("wickt_admin")==="1"}catch(e){}
-function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";if(matches.length)renderHist()}
+function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";if(matches.length)renderHist();if(view&&view.x&&view.tab==="team")renderMatch()}
 $("#adm").onclick=()=>{
   if(isAdmin){isAdmin=false;try{sessionStorage.removeItem("wickt_admin")}catch(e){}syncAdminUi();return}
   openDialog("Admin login",`<div class="fld"><input id="aU" placeholder="Username" autocomplete="username" autocapitalize="off"><input id="aP" type="password" placeholder="Password" autocomplete="current-password"><div class="msg" id="aM" role="alert"></div><button class="btn" id="aGo">Log in</button></div>`);
@@ -498,97 +519,224 @@ async function deleteMatch(x){
 }
 $("#dateF").onchange=renderHist;$("#clr").onclick=()=>{$("#dateF").value="";renderHist()};$("#ref").onclick=load;
 
-/* ---------- stats ---------- */
-function compute(list=matches){
-  const res=resolver(merges);
-  const T=new Map(),H=new Map(),P=new Map();
-  const team=n=>{const k=kp(n);if(!T.has(k))T.set(k,{name:clean(n),p:0,w:0,l:0,t:0,r:0,k:0,f:0,s:0});return T.get(k)};
-  /* a player = name + team after merges; every raw spelling and team is kept so the
-     Players table can show "Also: ..." and all teams, like the app's Rankings */
-  const pl=(n,t)=>{const q=res(n,t),k=key(q.n,q.t);
-    if(!P.has(k))P.set(k,{n:q.n,t:q.t,r:0,b:0,f:0,s:0,w:0,bb:0,br:0,m:new Set(),im:new Map(),bms:new Map(),names:new Map(),teams:new Map()});
-    const p=P.get(k),rn=clean(n),rt=clean(t);
-    if(rn&&kp(rn)!==kp(q.n))p.names.set(kp(rn),rn);
-    if(rt&&!p.teams.has(kp(rt)))p.teams.set(kp(rt),rt);
+/* ---------- stats ----------
+   Line-by-line port of the app's PlayerStatsCalculator and OverallDashboardCalculator (Super Overs
+   left out). Change a rule in one place only together with the other, or the numbers will differ. */
+const cmp=(a,b)=>a<b?-1:a>b?1:0;
+const vote=(m,k)=>m.set(k,(m.get(k)||0)+1);
+const topKey=m=>{let k=null,v=-1;m.forEach((x,y)=>{if(x>v){v=x;k=y}});return k};
+const outName=b=>clean(b.dismissedPlayerName)||clean(b.strikerName);
+const offBat=b=>b.extraType==="NONE"||b.extraType==="NO_BALL";
+const faced=b=>b.extraType!=="WIDE"&&b.extraType!=="PENALTY";
+const legal=b=>faced(b)&&b.extraType!=="NO_BALL";
+const bowlRuns=b=>b.extraType==="NONE"?b.runsScored||0:b.extraType==="WIDE"||b.extraType==="NO_BALL"?(b.runsScored||0)+(b.extraRuns||0):0;
+const bowlWkt=b=>b.isWicket&&b.wicketType!=="NONE"&&b.wicketType!=="RUN_OUT";
+const order=l=>[...l].sort((a,b)=>a.m.createdAt-b.m.createdAt||cmp(appKey(a.m),appKey(b.m)));
+const regular=x=>x.inns.filter(i=>!i.isSuperOver).map(i=>({i,balls:x.balls.filter(b=>b.inningsId===i.inningsId)}));
+/* Who played in a match, also those who only fielded. Port of the app's MatchPlayers.kt:
+   1. everyone in the score, always; 2. the team selected for that match in the app or here
+   (team_squads/match_players); 3. nothing selected: that team's other matches of the day fill in. */
+const PLAYED="match_players";
+let lineups={};
+const pickedOf=m=>{const l=lineups[appKey(m)]||{};return {a:l.a||null,b:l.b||null}};
+const placeholder=n=>/^(Batsman|Bowler) \d+$/.test(String(n).trim());
+const pkey=(res,n,t)=>{const q=res(n,t);return key(q.n,q.t)};
+function inScore(x,team){
+  const l=[];
+  regular(x).forEach(({i,balls})=>{
+    if(kp(i.battingTeam)===kp(team)){
+      balls.forEach(b=>{l.push(b.strikerName);if(b.isWicket)l.push(clean(b.dismissedPlayerName)?b.dismissedPlayerName:b.strikerName)});
+      if(balls.length)l.push(i.strikerName,i.nonStrikerName)}
+    if(kp(i.bowlingTeam)===kp(team))balls.forEach(b=>{l.push(b.bowlerName);if(b.isWicket)l.push(b.fielderName,b.fielder2Name)});
+  });
+  return l.filter(n=>clean(n));
+}
+/* sides of every match in order, and who is filled in where no team was selected */
+function teamDays(list,res){
+  const T=new Map();
+  const M=list.map(x=>{const pick=pickedOf(x.m),side=(t,p)=>{const s=new Map();inScore(x,t).filter(n=>!placeholder(n)).forEach(n=>{const k=pkey(res,n,t);if(!s.has(k))s.set(k,n)});
+      const o={x,t,p,s};if(!T.has(kp(t)))T.set(kp(t),[]);T.get(kp(t)).push(o);return o};
+    return {x,a:side(x.m.teamAName,pick.a),b:side(x.m.teamBName,pick.b)}});
+  const filledIn=(s,o)=>{
+    const day=T.get(kp(s.t)).filter(y=>dayKey(y.x.m.createdAt)===dayKey(s.x.m.createdAt)),at=day.indexOf(s),N=new Map();
+    /* a team selected earlier that day carries on: whoever was taken off by then has left */
+    let from=-1;for(let i=0;i<at;i++)if(day[i].p)from=i;
+    if(from>=0)day[from].p.forEach(n=>{if(clean(n)){const k=pkey(res,n,s.t);if(!N.has(k))N.set(k,n)}});
+    day.slice(Math.max(from,0)).forEach(y=>y.s.forEach((n,k)=>{if(!N.has(k))N.set(k,n)}));
+    return [...N].filter(([k])=>!s.s.has(k)&&!o.s.has(k)).map(([,n])=>n)};
+  const previous=s=>{const l=T.get(kp(s.t)),y=l[l.indexOf(s)-1];if(!y)return [];
+    const m=M.find(m=>m.a===y||m.b===y);return [...y.s.values(),...(y.p||filledIn(y,m.a===y?m.b:m.a))]};
+  return {M,filledIn,previous};
+}
+/* match key -> {a,b}: who counts besides the score. A false start (under an over, never finished)
+   counts for nobody but those in its score. */
+function effective(list,res){
+  const {M,filledIn}=teamDays(list,res),R=new Map();
+  M.forEach(({x,a,b})=>{if(x.m.isCompleted||x.balls.length>=6)R.set(appKey(x.m),{a:a.p||filledIn(a,b),b:b.p||filledIn(b,a)})});
+  return R;
+}
+/* everyone to choose from for one team */
+function matchPlayers(x,side,all=matches){
+  const team=side==="a"?x.m.teamAName:x.m.teamBName,res=resolver(merges),R=new Map(),picked=pickedOf(x.m)[side];
+  const add=(raw,f)=>{if(!clean(raw))return;
+    const q=res(raw,team),k=key(q.n,q.t);if(!R.has(k))R.set(k,{k,n:q.n,raw:clean(raw),inScore:false,listed:false});
+    if(f)R.get(k)[f]=true};
+  const list=order([...all.filter(y=>y.balls.length&&appKey(y.m)!==appKey(x.m)),x]),D=teamDays(list,res),me=D.M.find(y=>y.x===x),auto=D.filledIn(me[side],me[side==="a"?"b":"a"]);
+  inScore(x,team).forEach(n=>add(n,"inScore"));
+  (picked||auto).forEach(n=>add(n,"listed"));
+  if(picked)auto.forEach(n=>add(n)); /* taken off the list, but still there to put back */
+  /* squads travel with each match and with each publisher's squad list */
+  const from=(sq,pl)=>{const ids=new Set((sq||[]).filter(s=>kp(s.teamName)===kp(team)).map(s=>s.squadId));(pl||[]).forEach(p=>{if(ids.has(p.squadId)&&!placeholder(p.name))add(p.name)})};
+  from(x.squads,x.players);
+  for(const [id,e] of src.squads){const p=parse("s"+id,e.v,e.ts);if(p)from(p.squads,p.players)}
+  const rows=[...R.values()].map(e=>({...e,on:e.inScore||e.listed})).sort((a,b)=>b.on-a.on||cmp(a.n.toLowerCase(),b.n.toLowerCase()));
+  rows.last=D.previous(me[side]);
+  return rows;
+}
+/* Admin: changes made on the Players tab but not saved yet: view.ed={a:Map(key->ticked),b:...,names:{a:[],b:[]}} */
+const editing=()=>view.ed||(view.ed={a:new Map(),b:new Map(),names:{a:[],b:[]}});
+const changed=()=>!!view.ed&&(view.ed.a.size>0||view.ed.b.size>0);
+function rowsOf(x,side){
+  const rows=matchPlayers(x,side),last=rows.last;if(!isAdmin||!view.ed)return rows;
+  const team=side==="a"?x.m.teamAName:x.m.teamBName,res=resolver(merges),have=new Set(rows.map(e=>e.k)),extra=[];
+  view.ed.names[side].forEach(n=>{const q=res(n,team),k=key(q.n,q.t);if(!have.has(k)){have.add(k);extra.push({k,n:q.n,raw:n,inScore:false,on:true})}});
+  const out=[...extra,...rows].map(e=>view.ed[side].has(e.k)&&!e.inScore?{...e,on:view.ed[side].get(e.k)}:e);out.last=last;return out;
+}
+function tickNames(x,side,names){
+  const team=side==="a"?x.m.teamAName:x.m.teamBName,res=resolver(merges),ed=editing();
+  names.filter(n=>clean(n)).forEach(n=>{ed.names[side].push(clean(n));ed[side].set(pkey(res,n,team),true)});
+}
+async function savePlayers(x){
+  const names=s=>rowsOf(x,s).filter(e=>e.on).map(e=>e.raw),v=view,b=$("#pSave");
+  if(b){b.disabled=true;b.textContent="Saving…"}
+  try{
+    await setDoc(doc(db,"team_squads",PLAYED),{matches:{[appKey(x.m)]:{a:names("a"),b:names("b")}}},{merge:true});
+    if(view===v){view.ed=null;view.saved=true;renderMatch()}
+  }catch(e){if(view===v)renderMatch();fail(e)}
+}
+function playersHTML(x){
+  const p=pickedOf(x.m),sel=!!(p.a||p.b);
+  return `<div class="card note">${isAdmin?"Tick everyone in the team, also those who only fielded. If someone left early, untick them. Then press Save.":sel?"The teams of this match.":'Nobody has selected the teams of this match yet. Shown: the scorecard, and who played for the team in another match that day. <button class="btn" id="pAdm">Admin login</button>'}
+  ${isAdmin?`<div class="tools" style="margin:10px 0 0;align-items:center"><button class="btn go" id="pSave"${changed()||!sel?"":" disabled"}>${changed()||!sel?"Save teams":"Saved"}</button>${changed()?'<button class="btn" id="pUndo">Undo changes</button>':""}</div>`:""}</div><div class="grid">`+["a","b"].map(side=>{
+    const rows=rowsOf(x,side),n=rows.filter(e=>e.on).length;
+    return `<div class="card"><h3>${esc(side==="a"?x.m.teamAName:x.m.teamBName)}</h3><small style="color:var(--mut)">${n} players</small>
+    ${isAdmin&&rows.last.length?`<div><button class="btn plast" data-side="${side}" style="margin-top:8px">Add last match's team</button></div>`:""}
+    <div class="pls">${rows.filter(e=>isAdmin||e.on).map(e=>`<label class="pl${e.on?" on":""}">${isAdmin?`<input type="checkbox" data-side="${side}" data-k="${esc(e.k)}"${e.on?" checked":""}${e.inScore?" disabled":""}>`:""}<span>${esc(e.n)}</span><small>${e.inScore?"In scorecard":e.on&&!isAdmin?"Fielded":""}</small></label>`).join("")}</div>
+    ${isAdmin?`<form class="tools addp" data-side="${side}"><input placeholder="Someone else" aria-label="Add another player" maxlength="40"><button class="btn">Add</button></form>`:""}</div>`}).join("")+"</div>";
+}
+function wirePlayers(x){
+  const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};
+  on("#pAdm",()=>$("#adm").click());on("#pSave",()=>savePlayers(x));on("#pUndo",()=>{view.ed=null;renderMatch()});
+  /* a tick only changes its own row, so the list doesn't jump while ticking */
+  $$("#mBody .pl input").forEach(c=>c.onchange=()=>{const first=!changed();editing()[c.dataset.side].set(c.dataset.k,c.checked);
+    if(first)renderMatch();else{c.closest(".pl").classList.toggle("on",c.checked);c.closest(".card").querySelector("small").textContent=rowsOf(x,c.dataset.side).filter(e=>e.on).length+" players"}});
+  $$("#mBody .plast").forEach(b=>b.onclick=()=>{tickNames(x,b.dataset.side,matchPlayers(x,b.dataset.side).last);renderMatch()});
+  $$("#mBody .addp").forEach(f=>f.onsubmit=ev=>{ev.preventDefault();const n=f.querySelector("input").value;if(clean(n)){tickNames(x,f.dataset.side,[n]);renderMatch()}});
+}
+function players(list,res){
+  const P=new Map();
+  const blank=k=>{if(!P.has(k))P.set(k,{k,cn:null,ct:null,nv:new Map(),tv:new Map(),raw:new Set(),teams:new Map(),m:new Set(),
+      r:0,b:0,f:0,s:0,inns:0,no:0,hs:0,hsNo:false,batted:false,bowled:false,bi:0,bb:0,br:0,w:0,best:null,ct_:0,st:0,ro:0,listed:false});return P.get(k)};
+  const who=(name,team,mi)=>{
+    const q=res(name,team),rn=clean(name),rt=clean(team),p=blank(key(q.n,q.t));
+    if(q.merged){p.cn=q.n;p.ct=q.t}else{vote(p.nv,rn);vote(p.tv,rt)}
+    p.raw.add(rn);if(rt&&!p.teams.has(kp(rt)))p.teams.set(kp(rt),rt);p.m.add(mi);
     return p};
-  const ie=(p,id,i,mi)=>{let e=p.im.get(id);if(!e){e={r:0,b:0,out:false,opp:i.bowlingTeam,mi};p.im.set(id,e)}return e};
-  const bmx=(p,mi,i)=>{let e=p.bms.get(mi);if(!e){e={w:0,r:0,bb:0,opp:i.battingTeam};p.bms.set(mi,e)}return e};
-  let done=0;
-  const fig={bat:[],bowl:[]},TR=new Map();
-  const rec=n=>{const k=kp(n);if(!TR.has(k))TR.set(k,{name:clean(n),f:new Map(),s:new Map(),tot:new Map(),hi:null});return TR.get(k)};
+  list.forEach((x,mi)=>regular(x).forEach(({i,balls})=>{
+    const over=i.isCompleted||x.m.isCompleted,bat=new Set();
+    balls.forEach(b=>{if(clean(b.strikerName))bat.add(clean(b.strikerName));if(b.isWicket&&outName(b))bat.add(outName(b))});
+    [i.strikerName,i.nonStrikerName].forEach(n=>{if(clean(n))bat.add(clean(n))});
+    const inn=new Map();
+    bat.forEach(n=>{
+      let r=0,bf=0,f=0,s=0;
+      balls.forEach(b=>{if(clean(b.strikerName)!==n)return;if(faced(b))bf++;
+        if(offBat(b)){r+=b.runsScored;if(!b.isOverthrow){if(b.runsScored===4)f++;if(b.runsScored===6)s++}}});
+      const out=balls.some(b=>b.isWicket&&outName(b)===n);
+      if(!out&&!over&&!bf)return; /* still waiting to bat */
+      const p=who(n,i.battingTeam,mi);
+      if(!inn.has(p))inn.set(p,{r:0,b:0,f:0,s:0,out:false});
+      const e=inn.get(p);e.r+=r;e.b+=bf;e.f+=f;e.s+=s;e.out=e.out||out});
+    inn.forEach((e,p)=>{p.batted=true;p.inns++;if(!e.out)p.no++;p.r+=e.r;p.b+=e.b;p.f+=e.f;p.s+=e.s;
+      if(e.r>p.hs||(e.r===p.hs&&!e.out&&!p.hsNo)){p.hs=e.r;p.hsNo=!e.out}});
+    const bo=new Map();
+    balls.forEach(b=>{if(!clean(b.bowlerName))return;const p=who(b.bowlerName,i.bowlingTeam,mi);
+      if(!bo.has(p))bo.set(p,{w:0,r:0,bb:0});const e=bo.get(p);
+      if(legal(b))e.bb++;e.r+=bowlRuns(b);if(bowlWkt(b))e.w++});
+    bo.forEach((e,p)=>{p.bowled=true;p.bi++;p.bb+=e.bb;p.br+=e.r;p.w+=e.w;
+      if(!p.best||e.w>p.best.w||(e.w===p.best.w&&e.r<p.best.r))p.best=e});
+    const credit=(n,f)=>{if(clean(n))who(n,i.bowlingTeam,mi)[f]++};
+    balls.filter(b=>b.isWicket).forEach(b=>{
+      if(b.wicketType==="CAUGHT")credit(b.fielderName,"ct_");
+      else if(b.wicketType==="STUMPED")credit(b.fielderName,"st");
+      else if(b.wicketType==="RUN_OUT"){credit(b.fielderName,"ro");
+        if(String(b.fielder2Name??"").trim().toLowerCase()!==String(b.fielderName??"").trim().toLowerCase())credit(b.fielder2Name,"ro")}});
+  }));
+  /* in the team, but nothing in the score: only fielded. A match for them, not an innings. */
+  const eff=effective(list,res);
+  list.forEach((x,mi)=>{const l=eff.get(appKey(x.m))||{a:[],b:[]};[[l.a,x.m.teamAName],[l.b,x.m.teamBName]].forEach(([names,team])=>names.forEach(name=>{
+    const rt=clean(team);if(!clean(name))return;
+    const q=res(name,team),p=blank(key(q.n,q.t));
+    if(q.merged){p.cn=q.n;p.ct=q.t}else{if(!p.nv.has(clean(name)))p.nv.set(clean(name),0);if(!p.tv.has(rt))p.tv.set(rt,0)}
+    if(rt&&!p.teams.has(kp(rt)))p.teams.set(kp(rt),rt);
+    p.m.add(mi);p.listed=true}))});
+  return [...P.values()].filter(p=>p.batted||p.bowled||p.ct_||p.st||p.ro||p.listed).map(p=>{
+    const n=p.cn??topKey(p.nv)??p.k,t=p.ct??topKey(p.tv)??"";
+    return {...p,n,t,mat:p.m.size,dis:p.inns-p.no,tl:[t,...[...p.teams.values()].filter(y=>kp(y)!==kp(t))].filter(Boolean),
+      aka:[...p.raw].filter(y=>kp(y)!==kp(n)).sort()};
+  }).sort((a,b)=>cmp(a.n.toLowerCase(),b.n.toLowerCase())||cmp(a.t.toLowerCase(),b.t.toLowerCase()));
+}
+function compute(all=matches){
+  const list=order(all.filter(x=>x.balls.length)),res=resolver(merges); /* like the app: not before the first ball */
+  const P=players(list,res),by=new Map(P.map(p=>[p.k,p])),T=new Map(),H=new Map(),fig={bat:[],bowl:[]};
+  const team=n=>{const k=kp(n);if(!T.has(k))T.set(k,{key:k,nv:new Map(),p:0,w:0,l:0,t:0,r:0,k:0,f:0,s:0,fb:new Map(),sb:new Map(),tb:new Map(),hi:null,bs:null});
+    const t=T.get(k);vote(t.nv,clean(n));return t};
   const add=(m,k,v)=>{if(v>0)m.set(k,(m.get(k)||0)+v)};
-  list.forEach((x,mi)=>{
-    const reg=x.inns.filter(i=>!i.isSuperOver),so=x.inns.filter(i=>i.isSuperOver);
-    const A=x.m.teamAName,Bn=x.m.teamBName,sum=(l,t)=>l.filter(i=>i.battingTeam===t).reduce((a,i)=>a+i.totalRuns,0);
-    reg.forEach(i=>{const t=team(i.battingTeam);t.r+=i.totalRuns;team(i.bowlingTeam).k+=i.wickets});
-    for(const b of x.balls){
-      const i=reg.find(i=>i.inningsId===b.inningsId);if(!i)continue;
-      const e=b.extraType;if(e==="PENALTY")continue;
-      const st=pl(b.strikerName||"Batsman",i.battingTeam),bw=pl(b.bowlerName||"Bowler",i.bowlingTeam);
-      st.m.add(mi);bw.m.add(mi);
-      if(e!=="WIDE"){st.b++;ie(st,b.inningsId,i,mi).b++}
-      if(e==="NONE"||e==="NO_BALL"){st.r+=b.runsScored;ie(st,b.inningsId,i,mi).r+=b.runsScored;if(!b.isOverthrow){const t=team(i.battingTeam);if(b.runsScored===4){st.f++;t.f++}if(b.runsScored===6){st.s++;t.s++}}}
-      if(e==="NONE"||e==="NO_BALL"||e==="WIDE"){const c=(b.runsScored||0)+(b.extraRuns||0);bw.br+=c;bmx(bw,mi,i).r+=c}
-      if(e!=="WIDE"&&e!=="NO_BALL"){bw.bb++;bmx(bw,mi,i).bb++}
-      if(b.isWicket){
-        const o=pl(b.dismissedPlayerName||b.strikerName||"Batsman",i.battingTeam);o.m.add(mi);ie(o,b.inningsId,i,mi).out=true;
-        if(b.wicketType!=="RUN_OUT"){bw.w++;bmx(bw,mi,i).w++}
-      }
+  list.forEach(x=>{
+    const a=team(x.m.teamAName),b=team(x.m.teamBName),inns=regular(x);
+    /* a match ended inside its 1st innings is a no result, not a win/loss/tie */
+    if(x.m.isCompleted&&inns.length>=2){
+      a.p++;b.p++;const [p,q]=a.key<=b.key?[a,b]:[b,a],hk=p.key+"|"+q.key,w=winKey(x);
+      if(!H.has(hk))H.set(hk,{ta:p,tb:q,p:0,wa:0,wb:0,t:0});const h=H.get(hk);h.p++;
+      if(w===a.key||w===b.key){const win=w===a.key?a:b,lose=win===a?b:a;win.w++;lose.l++;if(win===p)h.wa++;else h.wb++}
+      else{a.t++;b.t++;h.t++}
     }
-    /* like the app: once an innings is over, the two batters left at the crease get an
-       innings too (an unbeaten 0* counts as an innings, not just players who faced a ball) */
-    reg.forEach(i=>{if(!(i.isCompleted||x.m.isCompleted))return;
-      [i.strikerName,i.nonStrikerName].forEach(n=>{if(!clean(n))return;const p=pl(n,i.battingTeam);p.m.add(mi);ie(p,i.inningsId,i,mi)})});
-    /* Best Batting / Bowling Figure and per-team records (same rules as the app's
-       OverallDashboardCalculator; Super Overs left out) */
-    reg.forEach(i=>{
-      const bs=x.balls.filter(b=>b.inningsId===i.inningsId&&b.extraType!=="PENALTY");
-      const bt=new Map(),bo=new Map(),r=rec(i.battingTeam);
-      const B=n=>{const q=res(n,i.battingTeam),k=key(q.n,q.t);if(!bt.has(k))bt.set(k,{q,r:0,b:0,f:0,s:0,out:false});return bt.get(k)};
-      bs.forEach(b=>{
-        const e=B(clean(b.strikerName)||"Batsman"),t=b.extraType;
-        if(t!=="WIDE")e.b++;
-        if(t==="NONE"||t==="NO_BALL"){e.r+=b.runsScored;if(!b.isOverthrow){if(b.runsScored===4)e.f++;if(b.runsScored===6)e.s++}}
-        if(b.isWicket)B(clean(b.dismissedPlayerName||b.strikerName)||"Batsman").out=true;
-        const bn=clean(b.bowlerName);if(!bn)return;
-        const q=res(bn,i.bowlingTeam),k=key(q.n,q.t);if(!bo.has(k))bo.set(k,{q,w:0,r:0,bb:0});const w=bo.get(k);
-        if(t==="NONE"||t==="WIDE"||t==="NO_BALL")w.r+=(b.runsScored||0)+(b.extraRuns||0);
-        if(t!=="WIDE"&&t!=="NO_BALL")w.bb++;
-        if(b.isWicket&&b.wicketType!=="RUN_OUT")w.w++;
+    inns.forEach(({i,balls})=>{
+      const bat=team(i.battingTeam),bowl=team(i.bowlingTeam);bat.r+=i.totalRuns;bowl.k+=i.wickets;
+      const bt=new Map(),bo=new Map(),out=new Set(),pk=(n,t)=>{const q=res(n,t);return key(q.n,q.t)};
+      balls.forEach(b=>{
+        if(b.isWicket&&outName(b))out.add(pk(outName(b),i.battingTeam));
+        if(clean(b.strikerName)){
+          const k=pk(b.strikerName,i.battingTeam);if(!bt.has(k))bt.set(k,{r:0,b:0,f:0,s:0});const e=bt.get(k);
+          if(faced(b))e.b++;
+          if(offBat(b)){e.r+=b.runsScored;if(!b.isOverthrow){if(b.runsScored===4){e.f++;bat.f++}if(b.runsScored===6){e.s++;bat.s++}}}
+        }
+        if(clean(b.bowlerName)){
+          const k=pk(b.bowlerName,i.bowlingTeam);if(!bo.has(k))bo.set(k,{w:0,r:0,bb:0});const e=bo.get(k);
+          e.r+=bowlRuns(b);if(legal(b))e.bb++;if(bowlWkt(b))e.w++;
+        }
       });
-      const base={vs:i.bowlingTeam,at:x.m.createdAt,res:x.m.resultSummary||""};
-      bt.forEach(e=>{
-        if(e.r>0)fig.bat.push({...base,n:e.q.n,t:e.q.t,r:e.r,b:e.b,no:!e.out});
-        add(r.f,e.q.n,e.f);add(r.s,e.q.n,e.s);add(r.tot,e.q.n,e.r);
-        if(e.r>0&&(!r.hi||e.r>r.hi.r))r.hi={n:e.q.n,r:e.r,no:!e.out,vs:i.bowlingTeam};
+      const nm=k=>by.get(k)?.n??k,vsB=clean(i.bowlingTeam),vsT=clean(i.battingTeam);
+      bt.forEach((e,k)=>{
+        add(bat.tb,k,e.r);add(bat.fb,k,e.f);add(bat.sb,k,e.s);
+        const no=!out.has(k),h=bat.hi;
+        if(e.r>0&&(!h||e.r>h.r||(e.r===h.r&&e.b<h.b)))bat.hi={n:nm(k),r:e.r,b:e.b,no,vs:vsB};
+        if(e.r>0&&by.has(k))fig.bat.push({n:nm(k),t:by.get(k).t,r:e.r,b:e.b,no,vs:vsB,at:x.m.createdAt});
       });
-      bo.forEach(e=>{if(e.w>0)fig.bowl.push({...base,vs:i.battingTeam,n:e.q.n,t:e.q.t,w:e.w,r:e.r,bb:e.bb})});
+      bo.forEach((e,k)=>{
+        const h=bowl.bs;
+        if(e.bb&&(!h||e.w>h.w||(e.w===h.w&&(e.r<h.r||(e.r===h.r&&e.bb<h.bb)))))bowl.bs={n:nm(k),...e,vs:vsT};
+        if(e.w>0&&by.has(k))fig.bowl.push({n:nm(k),t:by.get(k).t,...e,vs:vsT,at:x.m.createdAt});
+      });
     });
-    if(!x.m.isCompleted)return;
-    done++;
-    /* like the app: a match ended inside its 1st innings is a no result, not a win/loss/tie */
-    if(reg.length<2)return;
-    let ra=sum(reg,A),rb=sum(reg,Bn);
-    if(ra===rb&&so.length){ra=sum(so,A);rb=sum(so,Bn)}
-    const ta=team(A),tb=team(Bn);ta.p++;tb.p++;
-    const hk=[A,Bn].map(s=>s.trim().toLowerCase()).sort().join("|");
-    if(!H.has(hk))H.set(hk,{a:A,b:Bn,p:0,wa:0,wb:0,t:0});
-    const h=H.get(hk);h.p++;
-    if(ra===rb){ta.t++;tb.t++;h.t++}
-    else{const aw=ra>rb;(aw?ta:tb).w++;(aw?tb:ta).l++;
-      if(h.a.trim().toLowerCase()===(aw?A:Bn).trim().toLowerCase())h.wa++;else h.wb++}
   });
   fig.bat.sort((a,b)=>b.r-a.r||a.b-b.b||b.no-a.no);
   fig.bowl.sort((a,b)=>b.w-a.w||a.r-b.r||a.bb-b.bb);
-  const top1=m=>{let best=null;m.forEach((v,k)=>{if(!best||v>best.v)best={n:k,v}});return best};
-  const recs=[...TR.values()].map(t=>({name:t.name,f:top1(t.f),s:top1(t.s),tot:top1(t.tot),hi:t.hi}));
-  return {fig,recs,T:[...T.values()],H:[...H.values()],P:[...P.values()].map(p=>{
-    const ins=[...p.im.values()];let hs=0,hsNo=false,best=null,hsE=null;
-    ins.forEach(e=>{if(e.r>hs||(e.r===hs&&!e.out)){hs=e.r;hsNo=!e.out}if(!hsE||e.r>hsE.r||(e.r===hsE.r&&e.b<hsE.b))hsE=e});
-    p.bms.forEach(e=>{if(e.bb||e.r||e.w){if(!best||e.w>best.w||(e.w===best.w&&e.r<best.r))best=e}});
-    const tl=[clean(p.t),...[...p.teams.values()].filter(t=>kp(t)!==kp(p.t))].filter(Boolean);
-    return {...p,mat:p.m.size,inns:ins.length,hs,hsNo,hsE,dis:ins.filter(e=>e.out).length,best,tl,aka:[...p.names.values()]};
-  }),done};
+  const top1=m=>{const k=topKey(m);return k===null?null:{n:by.get(k)?.n??k,v:m.get(k)}};
+  T.forEach(t=>t.name=topKey(t.nv));
+  const teams=[...T.values()].sort((a,b)=>b.w-a.w);
+  return {P,fig,T:teams,total:list.length,done:list.filter(x=>x.m.isCompleted).length,
+    recs:teams.map(t=>({name:t.name,f:top1(t.fb),s:top1(t.sb),tot:top1(t.tb),hi:t.hi,bs:t.bs})).sort((a,b)=>a.name.localeCompare(b.name)),
+    H:[...H.values()].map(h=>({...h,a:h.ta.name,b:h.tb.name})).sort((a,b)=>b.p-a.p)};
 }
 const bars=(rows,c="var(--acc)")=>{const mx=Math.max(1,...rows.map(r=>r.v));return rows.map(r=>`<div class="bar"><span title="${esc(r.l)}">${esc(r.l)}</span><i style="width:${r.v/mx*100}%;--c:${c}"></i><b>${r.v}</b></div>`).join("")||'<div class="empty">No data yet.</div>'};
 /* Dashboard day filter, like the app's day chips: "All matches" or one match day (the team
@@ -600,10 +748,10 @@ function figRow(figure,who,detail,color){
   return `<div class="row" style="padding:8px 0;align-items:center"><span style="min-width:0"><b>${esc(who)}</b><br><small style="color:var(--mut)">${esc(detail)}</small></span><span class="num" style="font-size:30px;color:${color};white-space:nowrap">${figure}</span></div>`}
 function recLine(label,val){return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><small style="color:var(--mut)">${label}</small><b style="text-align:right">${val?esc(val):"—"}</b></div>`}
 function renderStats(){
-  const days=new Map();matches.forEach(x=>{const k=dayKey(x.m.createdAt);days.set(k,(days.get(k)||0)+1)});
+  const days=new Map();matches.forEach(x=>{if(!x.balls.length)return;const k=dayKey(x.m.createdAt);days.set(k,(days.get(k)||0)+1)});
   if(dashDay&&!days.has(dashDay))dashDay=null;
   const list=dashDay?matches.filter(x=>dayKey(x.m.createdAt)===dashDay):matches;
-  const {T,H,P,done,fig,recs}=compute(list);
+  const C=compute(list),{T,H,P,done,fig,recs,total}=C;
   const pts=p=>p.r+p.f+2*p.s+20*p.w;
   const top=(k,n=10)=>[...P].map(p=>({p,v:typeof k==="function"?k(p):p[k]})).filter(o=>o.v>0).sort((a,b)=>b.v-a.v).slice(0,n).map(({p,v})=>({l:p.n+" ("+p.tl.join(", ")+")",v}));
   const tb=(k)=>[...T].sort((a,b)=>b[k]-a[k]).map(t=>({l:t.name,v:t[k]}));
@@ -611,7 +759,7 @@ function renderStats(){
   const potd=top(pts,1)[0];
   const bb=fig.bat[0],bw=fig.bowl[0];
   const lead=(arr,unit)=>{const t=arr[0];return t&&t.v>0?`<div style="color:var(--acc);font-weight:700;margin-bottom:6px">🏆 ${esc(t.l)} — ${t.v} ${unit}</div>`:""};
-  $("#dashBody").innerHTML=chips+`<div class="tiles"><div class="card tile"><div class="num">${list.length}</div><small>Matches</small></div><div class="card tile"><div class="num">${done}</div><small>Completed</small></div><div class="card tile"><div class="num">${T.length}</div><small>Teams</small></div><div class="card tile"><div class="num">${P.length}</div><small>Players</small></div></div>
+  $("#dashBody").innerHTML=chips+`<div class="tiles"><div class="card tile"><div class="num">${total}</div><small>Matches</small></div><div class="card tile"><div class="num">${done}</div><small>Completed</small></div><div class="card tile"><div class="num">${T.length}</div><small>Teams</small></div><div class="card tile"><div class="num">${P.length}</div><small>Players</small></div></div>
   <div class="grid">
   <div class="card"><h3>${dashDay?"Player of the day":"Best overall performer"}</h3>${potd?figRow(potd.v+' <small style="font:700 14px Lato;color:var(--mut)">pts</small>',potd.l,"1 per run, +1 per four, +2 per six, 20 per wicket","var(--acc)"):'<div class="empty">No data yet.</div>'}</div>
   <div class="card"><h3>Best Batting Figure</h3><small style="color:var(--mut)">Highest innings by any player</small>${bb?figRow(bb.r+(bb.no?"*":"")+' <small style="font:700 14px Lato;color:var(--mut)">('+bb.b+')</small>',bb.n+" ("+bb.t+")","vs "+bb.vs+" · "+fdate(bb.at),"var(--g)"):'<div class="empty">No innings yet.</div>'}</div>
@@ -626,7 +774,7 @@ function renderStats(){
   <div class="card"><h3>Top 10 overall performers</h3><small style="color:var(--mut)">Points: 1 per run, +1 per four, +2 per six, 20 per wicket</small>${bars(top(pts),"var(--amber)")}</div>
   <div class="card"><h3>Top 10 run scorers</h3>${bars(top("r"))}</div>
   <div class="card"><h3>Top 10 wicket takers</h3>${bars(top("w"),"var(--live)")}</div>
-  ${recs.sort((a,b)=>a.name.localeCompare(b.name)).map(t=>`<div class="card"><h3>${esc(t.name)}</h3>
+  ${recs.map(t=>`<div class="card"><h3>${esc(t.name)}</h3>
     ${recLine("Most 4s",t.f&&t.f.n+" ("+t.f.v+")")}${recLine("Most 6s",t.s&&t.s.n+" ("+t.s.v+")")}
     ${recLine("Highest score in an innings",t.hi&&t.hi.n+" "+t.hi.r+(t.hi.no?"*":"")+" vs "+t.hi.vs)}
     ${recLine("Highest overall score",t.tot&&t.tot.n+" ("+t.tot.v+" runs)")}</div>`).join("")}
@@ -634,46 +782,43 @@ function renderStats(){
   $$("#dashBody .days button").forEach(b=>b.onclick=()=>{dashDay=b.dataset.day||null;renderStats()});
   const on=$("#dashBody .days [aria-pressed=true]");if(on&&dashDay)on.scrollIntoView({block:"nearest",inline:"nearest"});
   /* Players tab always covers every match */
-  renderRank(dashDay?compute(matches).P:P);
+  renderRank(dashDay?compute(matches):C);
 }
-function renderRank(P=compute().P){
+function renderRank(C=compute()){
+  const {P,recs}=C;
   const sk=$("#rankSk");if(sk)sk.remove();
   const q=$("#q").value.trim().toLowerCase(),bat=sortBy==="r",all=sortBy==="a",perf=sortBy==="p";
-  const econ=p=>p.bb?p.br/p.bb:99;
+  const econ=p=>p.bb?p.br/p.bb:1e9,avgB=p=>p.w?p.br/p.w:1e9,sr=p=>p.b?p.r/p.b:0;
+  const d1=v=>(Math.round(v*10)/10).toFixed(1); /* rounded like the app */
   /* all-rounder index: 1 run = 1 pt, 1 wicket = 20 pts (only players who have both batted and bowled qualify) */
   const apts=p=>p.r+20*p.w;
-  const bavg=p=>p.dis?(p.r/p.dis).toFixed(1):"-",bsr=p=>p.b?(p.r*100/p.b).toFixed(0):"-";
-  const wavg=p=>p.w?(p.br/p.w).toFixed(1):"-",ec=p=>p.bb?(p.br*6/p.bb).toFixed(1):"-";
+  const bavg=p=>p.dis?d1(p.r/p.dis):"-",bsr=p=>p.b?d1(p.r*100/p.b):"-";
+  const wavg=p=>p.w?d1(p.br/p.w):"-",ec=p=>p.bb?d1(p.br*6/p.bb):"-";
   /* [label, value, highlighted] */
   const cols=all
     ?[["Mat",p=>p.mat],["Runs",p=>p.r],["Wkts",p=>p.w],["Bat Avg",bavg],["SR",bsr],["Bowl Avg",wavg],["Econ",ec],["Pts",apts,1]]
     :bat
     ?[["Mat",p=>p.mat],["Inns",p=>p.inns],["Runs",p=>p.r,1],["Balls",p=>p.b],["HS",p=>p.hs+(p.hsNo?"*":"")],["Avg",bavg],["SR",bsr],["4s",p=>p.f],["6s",p=>p.s]]
-    :[["Mat",p=>p.mat],["Overs",p=>overs(p.bb)],["Runs",p=>p.br],["Wkts",p=>p.w,1],["Best",p=>p.best&&p.best.w?p.best.w+"/"+p.best.r:"-"],["Avg",wavg],["Econ",ec],["SR",p=>p.w?(p.bb/p.w).toFixed(0):"-"]];
-  const ok=p=>all?(p.inns>0&&p.bb>0):bat?p.inns>0:(p.bb>0||p.br>0);
+    :[["Mat",p=>p.mat],["Inns",p=>p.bi],["Overs",p=>overs(p.bb)],["Runs",p=>p.br],["Wkts",p=>p.w,1],["Best",p=>p.best?p.best.w+"/"+p.best.r:"-"],["Avg",wavg],["Econ",ec],["SR",p=>p.w?d1(p.bb/p.w):"-"]];
+  const ok=p=>all?(p.inns>0&&p.bb>0):bat?p.inns>0:(p.bb>0||p.w>0);
   const rows=P.filter(p=>ok(p)&&(!q||[p.n,...p.tl,...p.aka].join(" ").toLowerCase().includes(q)))
-    .sort(all?(a,b)=>apts(b)-apts(a)||b.w-a.w||b.r-a.r:bat?(a,b)=>b.r-a.r||a.b-b.b:(a,b)=>b.w-a.w||econ(a)-econ(b)).slice(0,100);
-  /* team records: highest individual score / best spell for every team (not affected by search) */
-  const tk=t=>String(t).trim().toLowerCase(),TM=new Map();
-  P.forEach(p=>{const k=tk(p.t);if(!TM.has(k))TM.set(k,{name:String(p.t).trim(),hs:null,bs:null});const r=TM.get(k);
-    if(p.hsE&&p.inns>0&&(!r.hs||p.hsE.r>r.hs.e.r||(p.hsE.r===r.hs.e.r&&p.hsE.b<r.hs.e.b)))r.hs={p,e:p.hsE};
-    if(p.best&&p.best.bb>0&&(!r.bs||p.best.w>r.bs.e.w||(p.best.w===r.bs.e.w&&p.best.r<r.bs.e.r)))r.bs={p,e:p.best}});
-  const tms=[...TM.values()].sort((a,b)=>a.name.localeCompare(b.name));
-  const recRow=(t,x,txt)=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);align-items:center"><span><b>${esc(t.name)}</b><br><small style="color:var(--mut)">${x?esc(x.p.n)+" · vs "+esc(x.e.opp):"-"}</small></span><span class="num" style="font-size:26px;color:var(--acc)">${x?txt(x.e):"-"}</span></div>`;
-  const hsCard=`<div class="card"><h3>Highest individual score</h3>${tms.map(t=>recRow(t,t.hs,e=>e.r+(e.out?"":"*")+' <small style="font:700 14px Lato;color:var(--mut)">('+e.b+'b)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
-  const bsCard=`<div class="card"><h3>Best bowling spell</h3>${tms.map(t=>recRow(t,t.bs,e=>e.w+"/"+e.r+' <small style="font:700 14px Lato;color:var(--mut)">('+overs(e.bb)+' ov)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
+    .sort(all?(a,b)=>apts(b)-apts(a)||b.w-a.w||b.r-a.r:bat?(a,b)=>b.r-a.r||sr(b)-sr(a):(a,b)=>b.w-a.w||econ(a)-econ(b)||avgB(a)-avgB(b));
+  /* team records: the same figures as on the Dashboard (not affected by search) */
+  const recRow=(t,x,txt)=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);align-items:center"><span><b>${esc(t.name)}</b><br><small style="color:var(--mut)">${x?esc(x.n)+" · vs "+esc(x.vs):"-"}</small></span><span class="num" style="font-size:26px;color:var(--acc)">${x?txt(x):"-"}</span></div>`;
+  const hsCard=`<div class="card"><h3>Highest individual score</h3>${recs.map(t=>recRow(t,t.hi,e=>e.r+(e.no?"*":"")+' <small style="font:700 14px Lato;color:var(--mut)">('+e.b+'b)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
+  const bsCard=`<div class="card"><h3>Best bowling spell</h3>${recs.map(t=>recRow(t,t.bs,e=>e.w+"/"+e.r+' <small style="font:700 14px Lato;color:var(--mut)">('+overs(e.bb)+' ov)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
   $("#rankRec").innerHTML=perf?hsCard+bsCard:"";
   $("#rankCard").style.display=perf?"none":"";
   $("#rankRec").style.display=perf?"":"none";
   const note=$("#rankNote");
-  note.style.display=all||perf?"block":"none";
-  note.textContent=all?"All-rounders: players who have both batted and bowled. Ranked by Pts = runs + 20 × wickets.":perf?"Best single-match performances for each team: highest individual score and best bowling spell.":"";
+  note.style.display="block";
+  note.textContent=all?"All-rounders: players who have both batted and bowled. Ranked by Pts = runs + 20 × wickets.":perf?"Best single-match performances for each team: highest individual score and best bowling spell.":bat?"Mat = matches in the team, also when only fielding. Inns = times batted.":"Mat = matches in the team, also when only fielding. Inns = times bowled.";
   $("#q").style.display=perf?"none":"";
   $("#rankT").dataset.s=sortBy;
   $("#rankT").innerHTML=`<tr><th>#</th><th>Player</th>${cols.map(c=>`<th class="${c[2]?"hl":""}">${c[0]}</th>`).join("")}</tr>`
-    +rows.map((p,i)=>`<tr><td><span class="rk${i===0&&!q?" r1":""}">${i+1}</span></td><td>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.tl.join(", "))}</small>${p.aka.length?`<br><small style="color:var(--acc)">Also: ${esc(p.aka.join(", "))}</small>`:""}</td>${cols.map(c=>`<td class="${c[2]?"hl":""}">${c[1](p)}</td>`).join("")}</tr>`).join("")
+    +rows.map((p,i)=>`<tr><td><span class="rk${i===0&&!q?" r1":""}">${i+1}</span></td><td>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.tl.join(", "))}</small></td>${cols.map(c=>`<td class="${c[2]?"hl":""}">${c[1](p)}</td>`).join("")}</tr>`).join("")
     +(rows.length?"":`<tr><td colspan="${cols.length+2}" class="empty" style="text-align:center">No players found.</td></tr>`);
-  window._P=P;
+  window._P=C;
 }
 $("#q").oninput=()=>renderRank(window._P);
 $$(".seg button").forEach(b=>b.onclick=()=>{sortBy=b.dataset.s;$$(".seg button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderRank(window._P)});
@@ -686,8 +831,9 @@ $$(".seg button").forEach(b=>b.onclick=()=>{sortBy=b.dataset.s;$$(".seg button")
      team_squads   - player merges
      match_archive - every match from every phone (also phones that never share with the team);
                      only those missing or further on than the copies above are downloaded
-   For the same match (createdAt + teams) the best copy wins: one whose balls add up to its
-   innings scores, then a finished one, then the one with more balls, then the newest. */
+   For the same match (createdAt + teams) the best copy wins, by the same order as the app's
+   AllMatchesMerger.Progress: latest last ball, then a finished one, then one whose balls add up
+   to its innings scores, then more balls. */
 const src={team:new Map(),live:new Map(),squads:new Map(),arch:new Map(),gone:new Set()},parsed=new Map();
 const ms=(v,...f)=>{for(const k of f){const x=v[k];if(x&&typeof x.toMillis==="function")return x.toMillis();if(typeof x==="number")return x}return 0};
 function parse(id,v,ts){
@@ -701,16 +847,31 @@ function reconciles(x){
   return x.inns.every(i=>{const bs=x.balls.filter(b=>b.inningsId===i.inningsId);
     if(!bs.length)return !i.totalRuns;
     return bs.reduce((a,b)=>a+(b.runsScored||0)+(b.extraRuns||0),0)===i.totalRuns&&bs.filter(b=>b.isWicket).length===i.wickets})}
-/* Which copy of a match to show: balls that reconcile > finished > more balls > newest. */
 /* the app's TeamHub.matchKey: createdAt + Java hashCode of both team names, in hex */
 function appKey(m){
   const s=String(m.teamAName).trim().toLowerCase()+"|"+String(m.teamBName).trim().toLowerCase();
   let h=0;for(let i=0;i<s.length;i++)h=(Math.imul(31,h)+s.charCodeAt(i))|0;
   return m.createdAt+"_"+(h>>>0).toString(16);
 }
-const rank=x=>[x.ok?1:0,x.m.isCompleted?1:0,x.balls.length,x.ts];
+const lastBall=x=>x.balls.reduce((a,b)=>Math.max(a,b.timestamp||0),0);
+const rank=x=>[lastBall(x),x.m.isCompleted?1:0,x.ok?1:0,x.balls.length,x.ts];
 function betterCopy(a,b){const p=rank(a),q=rank(b);for(let i=0;i<p.length;i++)if(p[i]!==q[i])return p[i]>q[i];return false}
 function notePub(map,pub,ts,p){const o=map.get(pub);if(!o||ts>=o.ts)map.set(pub,{ts,p})}
+/* team_squads/player_merges is the one list of merges the app keeps up to date on every merge and
+   revert (rules: MergeBook.kt). Phones with an older app version still send their own list: from
+   those, only merges made after the shared list was started and not reverted since are added. */
+const MERGES="player_merges";
+function currentMerges(byPub){
+  const old=[...byPub.values()].flatMap(v=>v.p.playerMerges||[]),e=src.squads.get(MERGES),p=e&&parse("s"+MERGES,e.v,e.ts);
+  if(!p)return old;
+  const id=m=>key(m.fromName,m.fromTeam)+">"+key(m.toName,m.toTeam),gone=new Map(),best=new Map();
+  try{JSON.parse(e.v.reverts||"[]").forEach(x=>gone.set(id(x),Math.max(x.at,gone.get(id(x))||0)))}catch(_){}
+  [...(p.playerMerges||[]),...old.filter(m=>(m.createdAt||0)>(e.v.since||0))].forEach(m=>{
+    const k=id(m),at=m.createdAt||0;
+    if(gone.has(k)&&at<=gone.get(k))return;
+    if(!best.has(k)||at>best.get(k).createdAt)best.set(k,m)});
+  return [...best.values()];
+}
 function rebuild(){
   const seen=new Map(),all=[],refs=new Map(),latestByPub=new Map();
   for(const [id,e] of src.team)all.push({id:"t"+id,col:"team_matches",docId:id,...e});
@@ -737,40 +898,55 @@ function rebuild(){
        later reverted or re-pointed and must not be replayed. (Live copies carry none.) */
     if(e.col==="team_matches")notePub(latestByPub,e.v.publishedBy||"?",e.ts,p);
   }
-  for(const [id,e] of src.squads){const p=parse("s"+id,e.v,e.ts);if(p)notePub(latestByPub,id,e.ts,p)}
+  for(const [id,e] of src.squads){if(id===MERGES||id===PLAYED)continue;const p=parse("s"+id,e.v,e.ts);if(p)notePub(latestByPub,id,e.ts,p)}
   seen.forEach((x,k)=>{x.refs=refs.get(k)||[]});
   matches=[...seen.values()].filter(x=>x.balls.length||x.m.isCompleted);
-  merges=[...latestByPub.values()].flatMap(v=>v.p.playerMerges||[]);
+  merges=currentMerges(latestByPub);
   $$(".sk").forEach(x=>{if(!x.closest("#liveList"))x.remove()});
   if(got.team&&got.live)loaded=true;
   renderHist();renderStats();refreshMatch();
 }
 /* Matches of all phones: read the small index, then fetch only what the page does not have yet. */
-let archBusy=false;
+let archBusy=false,archAgain=false,archIdx=null;
 async function loadArchive(){
-  if(archBusy)return;archBusy=true;
+  if(!archIdx||!got.team||!got.live)return;
+  if(archBusy){archAgain=true;return}
+  archBusy=true;
   try{
-    const idx=(await getDocs(collection(db,"match_index"))).docs.map(d=>({k:d.id,...d.data()}));
-    src.gone=new Set(idx.filter(e=>e.deleted).map(e=>e.k));
-    const have=new Map();
-    matches.forEach(x=>have.set(appKey(x.m),{last:Math.max(0,...x.balls.map(b=>b.timestamp||0)),done:x.m.isCompleted}));
-    const need=idx.filter(e=>{if(e.deleted||src.arch.get(e.k)?.ts===e.updatedAtMillis)return false;
-      const h=have.get(e.k);return !h||e.lastBallAt>h.last||(e.lastBallAt===h.last&&e.isCompleted&&!h.done)});
+    rebuild();
+    const have=new Map(matches.map(x=>[appKey(x.m),rank(x)]));
+    const need=archIdx.filter(e=>{if(e.deleted||src.arch.get(e.k)?.ts===e.updatedAtMillis)return false;
+      const h=have.get(e.k);if(!h)return true;
+      const a=[e.lastBallAt||0,e.isCompleted?1:0,e.consistent===false?0:1,e.balls||0];
+      for(let i=0;i<4;i++)if(a[i]!==h[i])return a[i]>h[i];
+      return false});
     for(let i=0;i<need.length;i+=6){
       await Promise.all(need.slice(i,i+6).map(async e=>{
         const v=(await getDoc(doc(db,"match_archive",e.k))).data();
         if(v&&typeof v.payload==="string")src.arch.set(e.k,{v,ts:e.updatedAtMillis||0})}));
     }
-    rebuild();
-  }catch(e){/* older Firestore rules: the page still shows the team's matches */console.warn("match archive:",e.message)}
+    if(need.length)rebuild();
+  }catch(e){console.warn("match archive:",e.message)}
   archBusy=false;
+  if(archAgain){archAgain=false;loadArchive()}
 }
+/* Live: a match that reaches (or is deleted from) the all-phones history shows up by itself. */
+let arT=0;
+onSnapshot(collection(db,"match_index"),snap=>{
+  archIdx=snap.docs.map(d=>({k:d.id,...d.data()}));
+  src.gone=new Set(archIdx.filter(e=>e.deleted).map(e=>e.k));
+  src.gone.forEach(k=>src.arch.delete(k));
+  clearTimeout(arT);arT=setTimeout(loadArchive,400);
+},e=>console.warn("match index:",e.message)); /* older Firestore rules: the page still shows the team's matches */
 const got={team:false,live:false};let archAsked=false;
 function maybeArchive(){if(got.team&&got.live&&!archAsked){archAsked=true;setTimeout(loadArchive,400)}}
 let rbT=0;const soon=()=>{clearTimeout(rbT);rbT=setTimeout(rebuild,250)};
 function listen(name,map,tsFields){
   onSnapshot(collection(db,name),snap=>{
     map.clear();
+    if(name==="team_squads"){
+      const l=JSON.stringify(snap.docs.find(d=>d.id===PLAYED)?.data().matches||{});
+      if(l!==JSON.stringify(lineups)){lineups=JSON.parse(l);if(view&&view.x&&view.tab==="team")renderMatch()}}
     snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
     $("#err").innerHTML="";soon();
     if(name==="team_matches")got.team=true;if(name==="liveMatches")got.live=true;maybeArchive();

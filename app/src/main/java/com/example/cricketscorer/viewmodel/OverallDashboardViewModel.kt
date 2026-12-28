@@ -104,7 +104,7 @@ class OverallDashboardViewModel(
         val innings = snap.innings.filter { it.matchId in ids }
         val inningsIds = innings.map { it.inningsId }.toSet()
         val balls = snap.ballEvents.filter { it.inningsId in inningsIds }
-        _data.value = OverallDashboardCalculator.compute(matches, innings, balls, merges)
+        _data.value = OverallDashboardCalculator.compute(matches, innings, balls, merges, snap.lineups)
         _loading.value = false
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material3.AlertDialog
@@ -84,6 +85,7 @@ fun ScoringScreen(
     val state by viewModel.uiState.collectAsState()
     var showWicketDialog by remember { mutableStateOf(false) }
     var showExtraDialogFor by remember { mutableStateOf<ExtraType?>(null) }
+    var showPlayersDialog by remember { mutableStateOf(false) }
     var showPenaltyDialog by remember { mutableStateOf(false) }
     var showOverthrowDialog by remember { mutableStateOf(false) }
     var showEditBatsmenDialog by remember { mutableStateOf(false) }
@@ -116,6 +118,13 @@ fun ScoringScreen(
     val innings = state.currentInnings!!
     val allInnings = state.allInnings
 
+    // ---- "Who's playing?" when a match starts, before the opening players are picked ----
+    var playersAsked by remember(state.match?.matchId) { mutableStateOf(false) }
+    LaunchedEffect(state.match?.matchId) {
+        if (runCatching { viewModel.shouldAskPlayers() }.getOrDefault(false)) showPlayersDialog = true
+        playersAsked = true
+    }
+
     // ---- Auto Bowler Selection Dialog Prompt After Every Over ----
     // req #1/#2: only the device that's actually allowed to edit this innings should ever
     // see this mandatory popup. Previously it fired on BOTH phones after every over — on the
@@ -135,6 +144,12 @@ fun ScoringScreen(
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
+        if (showPlayersDialog) MatchPlayersDialog(
+            load = { viewModel.matchForPlayers() },
+            suggestion = { viewModel.suggestPlayers(it) },
+            onDismiss = { showPlayersDialog = false },
+            dismissLabel = if (state.showOpeningPlayersPrompt) "Skip" else "Cancel"
+        )
         TopAppBar(
             title = {
                 Column {
@@ -201,6 +216,9 @@ fun ScoringScreen(
                 }
             },
             actions = {
+                if (viewModel.canEditPlayers()) IconButton(onClick = { showPlayersDialog = true }) {
+                    Icon(imageVector = Icons.Default.Groups, contentDescription = "Who played")
+                }
                 // Match Dashboard: one-image summary of the whole match to share on WhatsApp.
                 IconButton(onClick = { state.match?.let { onOpenDashboard(it.matchId) } }) {
                     Icon(imageVector = Icons.Default.Dashboard, contentDescription = "Match dashboard")
@@ -414,7 +432,7 @@ fun ScoringScreen(
     // req #2: reactive — shows for whichever device can actually act on it, the moment the
     // live innings still has its untouched placeholder names, regardless of which device
     // created that innings row (see ScoringUiState.showOpeningPlayersPrompt).
-    if (state.showOpeningPlayersPrompt) {
+    if (state.showOpeningPlayersPrompt && playersAsked && !showPlayersDialog) {
         SelectOpeningPlayersDialog(
             battingTeam = innings.battingTeam,
             bowlingTeam = innings.bowlingTeam,

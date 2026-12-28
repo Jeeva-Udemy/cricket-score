@@ -119,8 +119,13 @@ object UserProfileStore {
         prefs(c).edit().putStringSet(KEY_PUBLISHED, map.map { "${it.key}=${it.value}" }.toSet()).apply()
 
     /** Admin phones: when older phones' matches were last collected (TeamSyncManager.collectFromCloud). */
-    fun lastCloudCollect(c: Context): Long? = prefs(c).getLong("last_cloud_collect", 0L).takeIf { it > 0 }
-    fun setLastCloudCollect(c: Context, t: Long) = prefs(c).edit().putLong("last_cloud_collect", t).apply()
+    fun lastCloudCollect(c: Context): Long? = prefs(c).getLong("last_cloud_collect_v2", 0L).takeIf { it > 0 }
+    fun setLastCloudCollect(c: Context, t: Long) = prefs(c).edit().putLong("last_cloud_collect_v2", t).apply()
+
+    /** Reverted player merges (JSON) that haven't reached the shared list yet, e.g. made offline. */
+    fun pendingReverts(c: Context): String = prefs(c).getString("pending_merge_reverts", "") ?: ""
+    fun setPendingReverts(c: Context, json: String) =
+        prefs(c).edit().putString("pending_merge_reverts", json).apply()
 
     /** Same idea for the Admin archive of every match (see sync/MatchArchive). */
     fun archivedFingerprints(c: Context): Map<String, String> =

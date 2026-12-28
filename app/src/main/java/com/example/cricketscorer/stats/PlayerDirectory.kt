@@ -24,7 +24,8 @@ object PlayerDirectory {
     fun build(snapshot: BackupSnapshot, profiles: List<PlayerProfile>): List<Player> {
         val resolver = PlayerMergeResolver(snapshot.playerMerges)
         val stats = PlayerStatsCalculator.computePlayerStats(
-            snapshot.matches, snapshot.innings, snapshot.ballEvents, snapshot.playerMerges
+            snapshot.matches, snapshot.innings, snapshot.ballEvents, snapshot.playerMerges, superOvers = false,
+            lineups = snapshot.lineups
         ).filterNot { isPlaceholder(it.playerName) }.associateBy { it.playerKey }
 
         val players = linkedMapOf<String, Player>()

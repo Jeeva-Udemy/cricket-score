@@ -1,6 +1,8 @@
 package com.example.cricketscorer.stats
 
 import com.example.cricketscorer.data.BackupSnapshot
+import com.example.cricketscorer.data.BallEventEntity
+import com.example.cricketscorer.data.InningsEntity
 import com.example.cricketscorer.data.MatchEntity
 
 /**
@@ -10,30 +12,57 @@ import com.example.cricketscorer.data.MatchEntity
  */
 object AllMatchesMerger {
 
-    /** How far a copy of a match has got. */
-    data class Progress(val lastBallAt: Long, val completed: Boolean) {
-        fun isAheadOf(other: Progress): Boolean =
-            lastBallAt > other.lastBallAt || (lastBallAt == other.lastBallAt && completed && !other.completed)
+    /**
+     * How good a copy of a match is. The web page uses the same order (rank() in index.html):
+     * later last ball > completed > balls add up to the score ([consistent]) > more balls.
+     */
+    data class Progress(
+        val lastBallAt: Long, val completed: Boolean, val consistent: Boolean = true, val balls: Int = 0
+    ) {
+        fun isAheadOf(other: Progress): Boolean = ORDER.compare(this, other) > 0
     }
 
-    fun progressByKey(snapshot: BackupSnapshot, keyOf: (MatchEntity) -> String): Map<String, Progress> {
-        val lastBallByInnings = snapshot.ballEvents.groupingBy { it.inningsId }
-            .fold(0L) { last, ball -> maxOf(last, ball.timestamp) }
+    private val ORDER = compareBy<Progress>({ it.lastBallAt }, { it.completed }, { it.consistent }, { it.balls })
+
+    fun progressOf(completed: Boolean, innings: List<InningsEntity>, balls: List<BallEventEntity>): Progress {
+        val byInnings = balls.groupBy { it.inningsId }
+        return Progress(
+            lastBallAt = balls.maxOfOrNull { it.timestamp } ?: 0L,
+            completed = completed,
+            consistent = innings.all { i ->
+                val b = byInnings[i.inningsId].orEmpty()
+                if (b.isEmpty()) i.totalRuns == 0
+                else b.sumOf { it.runsScored + it.extraRuns } == i.totalRuns && b.count { it.isWicket } == i.wickets
+            },
+            balls = balls.size
+        )
+    }
+
+    /** Progress of a snapshot that holds one match. */
+    fun progressOf(s: BackupSnapshot): Progress =
+        progressOf(s.matches.firstOrNull()?.isCompleted == true, s.innings, s.ballEvents)
+
+    /** Best copy of every match in [snapshot]: key -> its id and progress. */
+    private fun best(snapshot: BackupSnapshot, keyOf: (MatchEntity) -> String): Map<String, Pair<Long, Progress>> {
+        val ballsByInnings = snapshot.ballEvents.groupBy { it.inningsId }
         val inningsByMatch = snapshot.innings.groupBy { it.matchId }
-        val result = mutableMapOf<String, Progress>()
+        val result = mutableMapOf<String, Pair<Long, Progress>>()
         snapshot.matches.forEach { m ->
-            val last = inningsByMatch[m.matchId].orEmpty().maxOfOrNull { lastBallByInnings[it.inningsId] ?: 0L } ?: 0L
-            val p = Progress(last, m.isCompleted)
+            val innings = inningsByMatch[m.matchId].orEmpty()
+            val p = progressOf(m.isCompleted, innings, innings.flatMap { ballsByInnings[it.inningsId].orEmpty() })
             val known = result[keyOf(m)]
-            if (known == null || p.isAheadOf(known)) result[keyOf(m)] = p
+            if (known == null || p.isAheadOf(known.second)) result[keyOf(m)] = m.matchId to p
         }
         return result
     }
 
+    fun progressByKey(snapshot: BackupSnapshot, keyOf: (MatchEntity) -> String): Map<String, Progress> =
+        best(snapshot, keyOf).mapValues { it.value.second }
+
     /**
      * [cloud]: match key -> that match from the all-phones archive. [deleted]: keys an Admin
      * deleted for everyone; left out even if this phone still has them, so that all phones show
-     * the same numbers.
+     * the same numbers. Matches without a single ball are left out as well.
      */
     fun merge(
         local: BackupSnapshot,
@@ -41,15 +70,17 @@ object AllMatchesMerger {
         deleted: Set<String>,
         keyOf: (MatchEntity) -> String
     ): BackupSnapshot {
-        val localProgress = progressByKey(local, keyOf)
+        val mineByKey = best(local, keyOf)
         val newer = cloud.filter { (key, snap) ->
-            val mine = localProgress[key]
+            val mine = mineByKey[key]?.second
             val theirs = progressByKey(snap, keyOf)[key]
             key !in deleted && theirs != null && (mine == null || theirs.isAheadOf(mine))
         }
         val matches = local.matches
-            .filter { val k = keyOf(it); k !in deleted && k !in newer }
-            .distinctBy(keyOf).toMutableList()
+            .filter {
+                val k = keyOf(it)
+                k !in deleted && k !in newer && mineByKey[k]?.let { b -> b.first == it.matchId && b.second.balls > 0 } == true
+            }.toMutableList()
         val keptMatches = matches.map { it.matchId }.toSet()
         val innings = local.innings.filter { it.matchId in keptMatches }.toMutableList()
         val keptInnings = innings.map { it.inningsId }.toSet()
@@ -70,6 +101,12 @@ object AllMatchesMerger {
                 }
             }
         }
-        return local.copy(matches = matches, innings = innings, ballEvents = balls)
+        // Always the same order, so that ties (equal runs, ...) come out alike on every phone and
+        // on the web page.
+        return local.copy(
+            matches = matches.sortedWith(compareBy({ it.createdAt }, { keyOf(it) })),
+            innings = innings,
+            ballEvents = balls
+        )
     }
 }

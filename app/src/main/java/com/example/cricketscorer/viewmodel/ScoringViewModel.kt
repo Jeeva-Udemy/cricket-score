@@ -12,6 +12,9 @@ import com.example.cricketscorer.data.InningsEntity
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
+import com.example.cricketscorer.sync.AllMatches
+import com.example.cricketscorer.sync.MatchPlayersHub
+import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.model.DismissedEnd
 import com.example.cricketscorer.model.ExtraType
 import com.example.cricketscorer.model.WicketType
@@ -19,6 +22,7 @@ import com.example.cricketscorer.stats.CreasePositions
 import com.example.cricketscorer.stats.ScorecardCalculator
 import com.example.cricketscorer.sync.CloudSync
 import com.example.cricketscorer.sync.ScoringTakeover
+import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CoroutineScope
@@ -717,7 +721,30 @@ class ScoringViewModel(
     private companion object {
         val pushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val pushMutex = Mutex()
+
+        /** Matches "Who's playing?" was already asked for since the app started. */
+        val askedPlayers = mutableSetOf<Long>()
     }
+
+    /** This match with its squads and player merges, for "Who played?". */
+    suspend fun matchForPlayers(): BackupSnapshot? = _uiState.value.match?.let {
+        repository.getSnapshotForMatch(it.matchId).copy(playerMerges = repository.getPlayerMerges())
+    }
+
+    suspend fun suggestPlayers(match: MatchEntity) = AllMatches.suggestion(repository, appContext, match)
+
+    /** Ask "Who's playing?" now? Once, when a match starts and nobody has selected the teams yet. */
+    suspend fun shouldAskPlayers(): Boolean {
+        val s = _uiState.value
+        val match = s.match ?: return false
+        if (!s.canEditScore || match.isCompleted || match.currentInningsNumber != 1) return false
+        if (repository.getSnapshotForMatch(match.matchId).ballEvents.isNotEmpty() || !askedPlayers.add(match.matchId)) return false
+        return MatchPlayersHub.cached()[TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName)] == null
+    }
+
+    /** The scorer, and any Admin / Manager, may say who played. */
+    fun canEditPlayers(): Boolean = _uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
+        UserProfileStore.cachedRole(appContext)?.canPublish == true
 
     // ---- Rooms ----
 

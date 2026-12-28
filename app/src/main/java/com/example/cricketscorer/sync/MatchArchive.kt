@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import java.util.Date
@@ -54,12 +55,12 @@ object MatchArchive {
 
     /** Should a copy from this phone replace the stored one? Kept free of Firestore for clarity. */
     internal fun shouldWrite(
-        storedDevice: String?, storedLastBall: Long, storedCompleted: Boolean,
-        myDevice: String, myLastBall: Long, myCompleted: Boolean, createdHere: Boolean = false
+        storedDevice: String?, stored: AllMatchesMerger.Progress,
+        myDevice: String, mine: AllMatchesMerger.Progress, createdHere: Boolean = false
     ): Boolean = storedDevice == null || storedDevice == myDevice ||
         // Collected from the cloud without knowing the phone: the phone itself knows better.
-        (createdHere && storedDevice.startsWith(COLLECTED) && myLastBall >= storedLastBall) ||
-        myLastBall > storedLastBall || (myCompleted && !storedCompleted && myLastBall >= storedLastBall)
+        (createdHere && storedDevice.startsWith(COLLECTED) && !stored.isAheadOf(mine)) ||
+        mine.isAheadOf(stored)
 
     suspend fun upload(
         key: String,
@@ -70,7 +71,7 @@ object MatchArchive {
         updatedAt: Long = System.currentTimeMillis()
     ) {
         val match = snapshot.matches.firstOrNull() ?: return
-        val lastBall = lastBallAt(snapshot)
+        val progress = AllMatchesMerger.progressOf(snapshot)
         val summary = mapOf(
             "teamA" to match.teamAName,
             "teamB" to match.teamBName,
@@ -94,7 +95,9 @@ object MatchArchive {
             "uploadedByMobile" to profile.mobile,
             "phoneModel" to phoneModel,
             "deviceId" to deviceId,
-            "lastBallAt" to lastBall,
+            "lastBallAt" to progress.lastBallAt,
+            "balls" to progress.balls,
+            "consistent" to progress.consistent,
             "updatedAtMillis" to updatedAt,
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -102,8 +105,7 @@ object MatchArchive {
         db().runTransaction { t ->
             val stored = t.get(index().document(key))
             val write = stored.getBoolean("deleted") != true && shouldWrite(
-                stored.getString("deviceId"), stored.getLong("lastBallAt") ?: 0L,
-                stored.getBoolean("isCompleted") ?: false, deviceId, lastBall, match.isCompleted,
+                stored.getString("deviceId"), stored.progress(), deviceId, progress,
                 createdHere = match.originDeviceId == deviceId
             )
             if (write) {
@@ -136,7 +138,15 @@ object MatchArchive {
             .let { c -> if (since == null) c.get(Source.SERVER) else c.whereGreaterThan("updatedAt", Date(since)).get(Source.SERVER) }
             .await().documents.map { Found(it, it.getTimestamp("updatedAt")?.toDate()?.time ?: 0L, "") }
 
-        val stored = versions().associateBy { it.key }
+        val stored = versions().associateBy { it.key }.toMutableMap()
+        // Uploaded before the index said how complete a copy is: look inside, once per copy.
+        stored.values.filter { !it.deleted && !it.checked }.forEach { v ->
+            val p = fetch(v.key)?.let { AllMatchesMerger.progressOf(it) } ?: return@forEach
+            stored[v.key] = v.copy(progress = p, checked = true)
+            index().document(v.key).set(
+                mapOf("balls" to p.balls, "consistent" to p.consistent), SetOptions.merge()
+            ).await()
+        }
         // The copy that is furthest on wins when several places have the same match.
         val best = mutableMapOf<String, Pair<Found, BackupSnapshot>>()
         (team + live).forEach { found ->
@@ -145,9 +155,9 @@ object MatchArchive {
             val m = snap.matches.firstOrNull() ?: return@forEach
             if (snap.ballEvents.isEmpty()) return@forEach
             val key = TeamHub.matchKey(m.createdAt, m.teamAName, m.teamBName)
-            val known = best[key]?.second?.let { progressOf(it) }
-                ?: stored[key]?.let { AllMatchesMerger.Progress(it.lastBallAt, it.completed) }
-            if (stored[key]?.deleted != true && (known == null || progressOf(snap).isAheadOf(known))) {
+            val known = best[key]?.second?.let { AllMatchesMerger.progressOf(it) }
+                ?: stored[key]?.progress
+            if (stored[key]?.deleted != true && (known == null || AllMatchesMerger.progressOf(snap).isAheadOf(known))) {
                 best[key] = found to snap
             }
         }
@@ -165,9 +175,6 @@ object MatchArchive {
     }
 
     private class Found(val doc: DocumentSnapshot, val updatedAt: Long, val publishedBy: String)
-
-    private fun progressOf(s: BackupSnapshot) =
-        AllMatchesMerger.Progress(lastBallAt(s), s.matches.firstOrNull()?.isCompleted == true)
 
     /** True when another phone has already uploaded a copy that is further on than [lastBall]. */
     suspend fun hasNewer(key: String, lastBall: Long, deviceId: String): Boolean {
@@ -190,9 +197,17 @@ object MatchArchive {
     data class Version(
         val key: String,
         val updatedAt: Long,
-        val lastBallAt: Long,
-        val completed: Boolean,
+        val progress: AllMatchesMerger.Progress,
+        /** False = from an app version that didn't say yet how complete the copy is. */
+        val checked: Boolean,
         val deleted: Boolean
+    )
+
+    private fun DocumentSnapshot.progress() = AllMatchesMerger.Progress(
+        lastBallAt = getLong("lastBallAt") ?: 0L,
+        completed = getBoolean("isCompleted") ?: false,
+        consistent = getBoolean("consistent") ?: true,
+        balls = getLong("balls")?.toInt() ?: 0
     )
 
     /** What the archive holds right now. Asks the server, so it fails (not "empty") when offline. */
@@ -200,8 +215,8 @@ object MatchArchive {
         Version(
             key = it.id,
             updatedAt = it.getLong("updatedAtMillis") ?: 0L,
-            lastBallAt = it.getLong("lastBallAt") ?: 0L,
-            completed = it.getBoolean("isCompleted") ?: false,
+            progress = it.progress(),
+            checked = it.getLong("balls") != null,
             deleted = it.getBoolean("deleted") ?: false
         )
     }

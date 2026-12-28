@@ -14,12 +14,12 @@ import com.example.cricketscorer.model.ExtraType
  * Rules mirrored from [PlayerStatsCalculator]: a batsman is credited runs only on NONE /
  * NO_BALL deliveries, and a boundary with overthrows never counts as a 4 or 6. Super Over
  * innings are left out of runs / wickets / boundaries / player records (they only decide a
- * tied match's winner).
+ * tied match's winner). The web page's compute() in index.html follows the same rules.
  */
 object OverallDashboardCalculator {
 
     data class PlayerCount(val name: String, val value: Int)
-    data class InningsBest(val name: String, val runs: Int, val notOut: Boolean, val against: String)
+    data class InningsBest(val name: String, val runs: Int, val balls: Int, val notOut: Boolean, val against: String)
 
     data class TeamRecord(
         val team: String,
@@ -92,10 +92,14 @@ object OverallDashboardCalculator {
         matches: List<MatchEntity>,
         innings: List<InningsEntity>,
         ballEvents: List<BallEventEntity>,
-        merges: List<PlayerMergeEntity> = emptyList()
+        merges: List<PlayerMergeEntity> = emptyList(),
+        lineups: Map<Long, Lineup> = emptyMap()
     ): DashboardData {
         if (matches.isEmpty()) return DashboardData.EMPTY
         val resolver = PlayerMergeResolver(merges)
+        // Same numbers and same spelling of every name as Player Stats and Rankings.
+        val players = PlayerStatsCalculator.computePlayerStats(matches, innings, ballEvents, merges, superOvers = false, lineups = lineups)
+        val playerByKey = players.associateBy { it.playerKey }
         val inningsByMatch = innings.groupBy { it.matchId }
         val ballsByInnings = ballEvents.groupBy { it.inningsId }
         val teams = linkedMapOf<String, TeamAcc>()
@@ -130,7 +134,7 @@ object OverallDashboardCalculator {
             }
 
             // Best Batting / Bowling Figure: every innings by either team counts.
-            collectFigures(m, matchInnings, ballsByInnings, resolver, winBat, winBowl)
+            collectFigures(m, matchInnings, ballsByInnings, resolver, playerByKey, winBat, winBowl)
 
             // ---- Totals, boundaries, individual scores (regular innings only) ----
             for (inn in matchInnings.filter { !it.isSuperOver }) {
@@ -139,8 +143,7 @@ object OverallDashboardCalculator {
                 bat.runs += inn.totalRuns
                 bowl.wickets += inn.wickets
                 val balls = ballsByInnings[inn.inningsId].orEmpty()
-                val perBatter = linkedMapOf<String, IntArray>() // key -> [runs, fours, sixes]
-                val displayName = mutableMapOf<String, String>()
+                val perBatter = linkedMapOf<String, IntArray>() // key -> [runs, fours, sixes, balls]
                 val outKeys = mutableSetOf<String>()
                 balls.forEach { b ->
                     if (b.isWicket) {
@@ -149,8 +152,8 @@ object OverallDashboardCalculator {
                     }
                     if (b.strikerName.isBlank()) return@forEach
                     val r = resolver.resolve(b.strikerName, inn.battingTeam)
-                    displayName[r.key] = r.name
-                    val acc = perBatter.getOrPut(r.key) { IntArray(3) }
+                    val acc = perBatter.getOrPut(r.key) { IntArray(4) }
+                    if (b.extraType != ExtraType.WIDE && b.extraType != ExtraType.PENALTY) acc[3]++
                     if (b.extraType == ExtraType.NONE || b.extraType == ExtraType.NO_BALL) {
                         acc[0] += b.runsScored
                         if (b.runsScored == 4 && !b.isOverthrow) { acc[1]++; bat.fours++ }
@@ -158,20 +161,22 @@ object OverallDashboardCalculator {
                     }
                 }
                 perBatter.forEach { (key, v) ->
-                    val name = displayName.getValue(key)
-                    bat.totalBy[name] = (bat.totalBy[name] ?: 0) + v[0]
-                    if (v[1] > 0) bat.foursBy[name] = (bat.foursBy[name] ?: 0) + v[1]
-                    if (v[2] > 0) bat.sixesBy[name] = (bat.sixesBy[name] ?: 0) + v[2]
+                    if (v[0] > 0) bat.totalBy[key] = (bat.totalBy[key] ?: 0) + v[0]
+                    if (v[1] > 0) bat.foursBy[key] = (bat.foursBy[key] ?: 0) + v[1]
+                    if (v[2] > 0) bat.sixesBy[key] = (bat.sixesBy[key] ?: 0) + v[2]
                     val best = bat.bestInnings
-                    if (best == null || v[0] > best.runs) {
-                        bat.bestInnings = InningsBest(name, v[0], key !in outKeys, bowl.display())
+                    if (best == null || v[0] > best.runs || (v[0] == best.runs && v[3] < best.balls)) {
+                        bat.bestInnings = InningsBest(
+                            playerByKey[key]?.playerName ?: key, v[0], v[3], key !in outKeys, PlayerIdentity.clean(inn.bowlingTeam)
+                        )
                     }
                 }
             }
         }
 
         val records = teams.values.map { t ->
-            fun top(m: Map<String, Int>) = m.maxByOrNull { it.value }?.let { PlayerCount(it.key, it.value) }
+            fun top(m: Map<String, Int>) = m.maxByOrNull { it.value }
+                ?.let { PlayerCount(playerByKey[it.key]?.playerName ?: it.key, it.value) }
             TeamRecord(
                 team = t.display(), played = t.played, wins = t.wins, losses = t.losses, ties = t.ties,
                 runsScored = t.runs, wicketsTaken = t.wickets, fours = t.fours, sixes = t.sixes,
@@ -186,7 +191,6 @@ object OverallDashboardCalculator {
         }.sortedByDescending { it.played }
 
         // ---- Top 10 players (same numbers Rankings uses) ----
-        val players = PlayerStatsCalculator.computePlayerStats(matches, innings, ballEvents, merges)
         fun topPlayers(sel: (PlayerStatsCalculator.PlayerCareerStats) -> Int) =
             players.map { TopPlayer(it.playerName, it.team, sel(it)) }
                 .filter { it.value > 0 }.sortedByDescending { it.value }.take(10)
@@ -220,40 +224,45 @@ object OverallDashboardCalculator {
         inns: List<InningsEntity>,
         ballsByInnings: Map<Long, List<BallEventEntity>>,
         resolver: PlayerMergeResolver,
+        players: Map<String, PlayerStatsCalculator.PlayerCareerStats>,
         bat: MutableList<WinningBatting>,
         bowl: MutableList<WinningBowling>
     ) {
         val result = m.resultSummary.orEmpty()
         for (inn in inns.filter { !it.isSuperOver }) {
-            val balls = ballsByInnings[inn.inningsId].orEmpty().filter { it.extraType != ExtraType.PENALTY }
+            val balls = ballsByInnings[inn.inningsId].orEmpty()
             run {
-                val per = linkedMapOf<String, IntArray>() // [runs, balls, out]
+                val per = linkedMapOf<String, IntArray>() // [runs, balls]
+                val outKeys = mutableSetOf<String>()
+                fun key(name: String) = resolver.resolve(name, inn.battingTeam).key
                 balls.forEach { b ->
-                    val e = per.getOrPut(b.strikerName.ifBlank { "Batsman" }) { IntArray(3) }
-                    if (b.extraType != ExtraType.WIDE) e[1]++
+                    val out = ScorecardCalculator.dismissedName(b)
+                    if (b.isWicket && out.isNotBlank()) outKeys += key(out)
+                    if (b.strikerName.isBlank()) return@forEach
+                    val e = per.getOrPut(key(b.strikerName)) { IntArray(2) }
+                    if (b.extraType != ExtraType.WIDE && b.extraType != ExtraType.PENALTY) e[1]++
                     if (b.extraType == ExtraType.NONE || b.extraType == ExtraType.NO_BALL) e[0] += b.runsScored
-                    if (b.isWicket) per.getOrPut(ScorecardCalculator.dismissedName(b)) { IntArray(3) }[2] = 1
                 }
-                per.forEach { (name, e) ->
-                    if (e[0] <= 0) return@forEach
-                    val r = resolver.resolve(name, inn.battingTeam)
-                    bat += WinningBatting(r.name, r.team, e[0], e[1], e[2] == 0, inn.bowlingTeam, m.createdAt, result)
+                per.forEach { (key, e) ->
+                    val p = players[key]
+                    if (e[0] <= 0 || p == null) return@forEach
+                    bat += WinningBatting(p.playerName, p.team, e[0], e[1], key !in outKeys, inn.bowlingTeam, m.createdAt, result)
                 }
             }
             run {
                 val per = linkedMapOf<String, IntArray>() // [wickets, runs, legal balls]
                 balls.filter { it.bowlerName.isNotBlank() }.forEach { b ->
-                    val e = per.getOrPut(b.bowlerName) { IntArray(3) }
+                    val e = per.getOrPut(resolver.resolve(b.bowlerName, inn.bowlingTeam).key) { IntArray(3) }
                     if (b.extraType == ExtraType.NONE || b.extraType == ExtraType.WIDE || b.extraType == ExtraType.NO_BALL) {
                         e[1] += b.runsScored + b.extraRuns
                     }
                     if (ScorecardCalculator.isLegal(b)) e[2]++
                     if (ScorecardCalculator.isBowlerWicket(b)) e[0]++
                 }
-                per.forEach { (name, e) ->
-                    if (e[0] <= 0) return@forEach
-                    val r = resolver.resolve(name, inn.bowlingTeam)
-                    bowl += WinningBowling(r.name, r.team, e[0], e[1], e[2], inn.battingTeam, m.createdAt, result)
+                per.forEach { (key, e) ->
+                    val p = players[key]
+                    if (e[0] <= 0 || p == null) return@forEach
+                    bowl += WinningBowling(p.playerName, p.team, e[0], e[1], e[2], inn.battingTeam, m.createdAt, result)
                 }
             }
         }

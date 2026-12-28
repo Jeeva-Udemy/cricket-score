@@ -6,6 +6,8 @@ import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.CricketRepository
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.stats.AllMatchesMerger
+import com.example.cricketscorer.stats.Lineup
+import com.example.cricketscorer.stats.MatchPlayers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -38,7 +40,23 @@ object AllMatches {
     /** This phone's matches plus everything downloaded so far. No network. */
     suspend fun snapshot(repository: CricketRepository, context: Context): BackupSnapshot = withContext(Dispatchers.IO) {
         val others = loadFromDisk(context)
-        AllMatchesMerger.merge(repository.getFullBackupSnapshot(), others, deleted, ::keyOf)
+        val all = AllMatchesMerger.merge(repository.getFullBackupSnapshot(), others, deleted, ::keyOf)
+        all.copy(lineups = MatchPlayers.effective(all, picks(all)))
+    }
+
+    private suspend fun picks(all: BackupSnapshot): Map<Long, Lineup> {
+        val saved = MatchPlayersHub.cached()
+        return all.matches.mapNotNull { m -> saved[keyOf(m)]?.let { m.matchId to it } }.toMap()
+    }
+
+    /** For "Who's playing?" of [match], which may be brand new (no ball bowled yet). */
+    suspend fun suggestion(repository: CricketRepository, context: Context, match: MatchEntity): MatchPlayers.Suggestion {
+        val all = snapshot(repository, context)
+        val same = all.matches.firstOrNull { keyOf(it) == keyOf(match) }
+        val withIt = if (same != null) all else all.copy(matches = all.matches + match)
+        return withContext(Dispatchers.Default) {
+            MatchPlayers.suggestion(withIt, picks(withIt), (same ?: match).matchId)
+        }
     }
 
     /**
@@ -63,7 +81,7 @@ object AllMatches {
             val mine = AllMatchesMerger.progressByKey(repository.getFullBackupSnapshot(), ::keyOf)
             val wanted = versions.filter { v ->
                 val own = mine[v.key]
-                !v.deleted && (own == null || AllMatchesMerger.Progress(v.lastBallAt, v.completed).isAheadOf(own))
+                !v.deleted && (own == null || v.progress.isAheadOf(own))
             }
             val wantedFiles = wanted.associateBy { fileName(it) }
             folder.listFiles().orEmpty()

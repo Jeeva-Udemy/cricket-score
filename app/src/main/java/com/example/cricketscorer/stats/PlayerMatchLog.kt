@@ -23,7 +23,7 @@ object PlayerMatchLog {
         return snapshot.matches.sortedByDescending { it.createdAt }.mapNotNull { m ->
             val innings = inningsByMatch[m.matchId].orEmpty()
             val balls = innings.flatMap { ballsByInnings[it.inningsId].orEmpty() }
-            val s = PlayerStatsCalculator.computePlayerStats(listOf(m), innings, balls, snapshot.playerMerges)
+            val s = PlayerStatsCalculator.computePlayerStats(listOf(m), innings, balls, snapshot.playerMerges, superOvers = false, lineups = snapshot.lineups)
                 .firstOrNull { it.playerKey == playerKey } ?: return@mapNotNull null
             val b = s.batting
             val w = s.bowling

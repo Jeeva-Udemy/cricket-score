@@ -134,6 +134,15 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **"Who's playing?"** — asked when a match starts, and behind the people icon of every match (web
+  page: match > Players, Admin). Matches count for everyone in the selected team, also those who
+  only field. Starts with who played earlier that day; a match without a selected team uses that
+  (`stats/MatchPlayers.kt`, `sync/MatchPlayersHub.kt`). Innings = went in to bat / bowled.
+- **Merges reach the web page and other phones straight away** — one shared list,
+  `team_squads/player_merges` (`stats/MergeBook.kt`, `sync/PlayerMergeHub.kt`), updated the moment
+  an Admin / Manager merges or reverts. A reverted merge no longer comes back from another phone.
+- **Same numbers in the app and on the web page** — both use the same rules for which copy of a
+  match counts and for every player / team number. Super Overs are left out of career numbers.
 - **"All phones" without updating every phone** — an Admin's phone collects the matches that older
   app versions already have in Firestore (`liveMatches`, `team_matches`) into the archive
   (`MatchArchive.collect`), so only the Admin needs the new version.

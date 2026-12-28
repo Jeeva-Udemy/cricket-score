@@ -10,15 +10,19 @@ import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.stats.MergeBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -83,7 +87,10 @@ class TeamSyncManager(
                 if (effectiveRole() == TeamRole.ADMIN) runCatching { collectFromCloud() }
                 runCatching { archiveChanged() }
             }
+        } else {
+            withTimeoutOrNull(15_000L) { runCatching { syncMerges(effectiveRole()) } }
         }
+        withTimeoutOrNull(10_000L) { runCatching { MatchPlayersHub.refresh() } }
         return AllMatches.refresh(repository, context, force)
     }
 
@@ -154,8 +161,57 @@ class TeamSyncManager(
     suspend fun sync(role: TeamRole?, fullPull: Boolean = false): SyncResult {
         if (role == null) return SyncResult(0, 0, 0, 0)
         val published = if (role.canPublish) publishChanged() else 0
-        return pull(fullPull).copy(published = published)
+        val result = pull(fullPull).copy(published = published)
+        runCatching { syncMerges(role) }
+        return result
     }
+
+    // ---------- "Merge players": the same on every phone and on the web page ----------
+
+    /**
+     * Sends this phone's merges and reverts to the shared list and takes over everyone else's.
+     * Throws when offline; the next app open, refresh or merge tries again.
+     */
+    suspend fun syncMerges(role: TeamRole?) {
+        if (role == null) return
+        // The list starts with everything the team has merged so far, so fetch that first.
+        if (role.canPublish && !PlayerMergeHub.isStarted()) pull()
+        mergeLock.withLock {
+            val local = repository.getPlayerMerges()
+            val pending = PlayerMergeHub.parseReverts(UserProfileStore.pendingReverts(context))
+            val shared = PlayerMergeHub.sync(local, pending, role.canPublish) ?: return
+            val (remove, add) = MergeBook.changes(local, shared.merges)
+            repository.deletePlayerMerges(remove)
+            if (add.isNotEmpty()) repository.addPlayerMerges(add)
+            if (role.canPublish) {
+                val left = PlayerMergeHub.parseReverts(UserProfileStore.pendingReverts(context)) - pending.toSet()
+                UserProfileStore.setPendingReverts(context, revertsJson(left))
+            }
+        }
+    }
+
+    /** Right after a merge or revert. Finishes even if the screen is closed. False = not online now. */
+    suspend fun syncMergesNow(): Boolean = scope.async {
+        withTimeoutOrNull(20_000L) { runCatching { syncMerges(effectiveRole()) }.isSuccess } ?: false
+    }.await()
+
+    /** Deletes these merges here and remembers it, so no other phone brings them back. */
+    suspend fun revertMerges(mergeIds: List<Long>) {
+        val now = System.currentTimeMillis()
+        mergeLock.withLock {
+            val rows = repository.getPlayerMerges().filter { it.mergeId in mergeIds }
+            val old = PlayerMergeHub.parseReverts(UserProfileStore.pendingReverts(context))
+            UserProfileStore.setPendingReverts(context, revertsJson(old + rows.map {
+                MergeBook.Revert(it.fromName, it.fromTeam, it.toName, it.toTeam, maxOf(now, it.createdAt))
+            }))
+            repository.deletePlayerMerges(mergeIds)
+        }
+    }
+
+    private fun revertsJson(list: List<MergeBook.Revert>): String = JSONArray(list.map {
+        JSONObject().put("fromName", it.fromName).put("fromTeam", it.fromTeam)
+            .put("toName", it.toName).put("toTeam", it.toTeam).put("at", it.at)
+    }).toString()
 
     suspend fun pull(full: Boolean = false): SyncResult {
         val startedAt = System.currentTimeMillis()
@@ -279,6 +335,7 @@ class TeamSyncManager(
         /** One upload at a time, so the fingerprint map is never overwritten by a racing job. */
         private val publishLock = Mutex()
         private val archiveLock = Mutex()
+        private val mergeLock = Mutex()
         private val lastArchived = ConcurrentHashMap<Long, Long>()
         private const val ARCHIVE_EVERY_MS = 2 * 60_000L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

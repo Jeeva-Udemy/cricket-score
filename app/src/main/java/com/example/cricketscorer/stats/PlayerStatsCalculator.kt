@@ -164,12 +164,20 @@ object PlayerStatsCalculator {
      * Players are identified by name + team (see [PlayerIdentity]) — two players with the
      * same name in different teams are no longer combined into one — and [merges] (from
      * "Merge players") combine entries the user has confirmed are the same person.
+     *
+     * [superOvers] = false leaves Super Overs out: they only decide a tied match and never count
+     * in career numbers (Player Stats, Rankings, Dashboard, profiles, and the web page).
+     *
+     * [lineups]: matchId -> players in the team, also those who only fielded. It counts as a match for them, not as an
+     * innings: an innings is only counted for someone who went in to bat.
      */
     fun computePlayerStats(
         matches: List<MatchEntity>,
         innings: List<InningsEntity>,
         ballEvents: List<BallEventEntity>,
-        merges: List<PlayerMergeEntity> = emptyList()
+        merges: List<PlayerMergeEntity> = emptyList(),
+        superOvers: Boolean = true,
+        lineups: Map<Long, Lineup> = emptyMap()
     ): List<PlayerCareerStats> {
         val resolver = PlayerMergeResolver(merges)
         val matchById = matches.associateBy { it.matchId }
@@ -199,7 +207,11 @@ object PlayerStatsCalculator {
             return resolved.key
         }
 
-        for (inn in innings) {
+        // Match by match in the order given, so equal numbers always come out the same way.
+        val inningsByMatch = innings.groupBy { it.matchId }
+        val ordered = matches.flatMap { m -> inningsByMatch[m.matchId].orEmpty().sortedBy { it.inningsNumber } }
+        for (inn in ordered) {
+            if (inn.isSuperOver && !superOvers) continue
             val match = matchById[inn.matchId] ?: continue
             val balls = ballsByInnings[inn.inningsId].orEmpty()
             val inningsOver = inn.isCompleted || match.isCompleted
@@ -313,7 +325,30 @@ object PlayerStatsCalculator {
             }
         }
 
-        val allKeys = battingByPlayer.keys + bowlingByPlayer.keys + fieldingByPlayer.keys
+        // ---- In the team, but nothing in the score: only fielded ----
+        val listedKeys = linkedSetOf<String>()
+        for (match in matches) {
+            val lineup = lineups[match.matchId] ?: continue
+            val listed = lineup.teamA.orEmpty().map { it to match.teamAName } + lineup.teamB.orEmpty().map { it to match.teamBName }
+            for ((rawName, rawTeam) in listed) {
+                if (rawName.isBlank()) continue
+                val resolved = resolver.resolve(rawName, rawTeam)
+                val id = identities.getOrPut(resolved.key) { Identity(resolved.key) }
+                val cleanTeam = PlayerIdentity.clean(rawTeam)
+                if (resolved.wasMerged) {
+                    id.canonicalName = resolved.name
+                    id.canonicalTeam = resolved.team
+                } else {
+                    id.nameVotes.putIfAbsent(PlayerIdentity.clean(rawName), 0)
+                    id.teamVotes.putIfAbsent(cleanTeam, 0)
+                }
+                if (cleanTeam.isNotBlank()) id.teams.putIfAbsent(PlayerIdentity.keyPart(cleanTeam), cleanTeam)
+                id.matchIds += match.matchId
+                listedKeys += resolved.key
+            }
+        }
+
+        val allKeys = battingByPlayer.keys + bowlingByPlayer.keys + fieldingByPlayer.keys + listedKeys
         return allKeys.map { key ->
             val id = identities.getValue(key)
             val b = battingByPlayer[key]

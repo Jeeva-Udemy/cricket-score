@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.BallEventEntity
+import com.example.cricketscorer.data.MatchEntity
+import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.model.ExtraType
+import com.example.cricketscorer.stats.MatchPlayers
 import com.example.cricketscorer.stats.ScorecardCalculator
 import com.example.cricketscorer.sync.CloudSync
 import com.example.cricketscorer.sync.MatchArchive
@@ -173,7 +177,13 @@ internal fun TakeoverDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 /** Admin: one match from the "All phones" history, opened read-only. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
+fun ArchivedMatchScreen(
+    matchKey: String,
+    playerMerges: suspend () -> List<PlayerMergeEntity>,
+    suggestion: suspend (MatchEntity) -> MatchPlayers.Suggestion,
+    onNavigateBack: () -> Unit
+) {
+    var showPlayers by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf<BackupSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loads by remember { mutableStateOf(1) } // +1 = load again
@@ -192,9 +202,19 @@ fun ArchivedMatchScreen(matchKey: String, onNavigateBack: () -> Unit) {
                 IconButton(onClick = onNavigateBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
+            },
+            actions = {
+                if (match != null) IconButton(onClick = { showPlayers = true }) {
+                    Icon(Icons.Default.Groups, contentDescription = "Who played")
+                }
             }
         )
         val loaded = snapshot
+        if (showPlayers && loaded != null) MatchPlayersDialog(
+            load = { loaded.copy(playerMerges = playerMerges()) },
+            suggestion = suggestion,
+            onDismiss = { showPlayers = false }
+        )
         when {
             loaded != null -> MatchSnapshotContent(loaded, refreshing) {
                 refreshing = true

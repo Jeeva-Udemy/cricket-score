@@ -99,7 +99,7 @@ class PlayerStatsViewModel(
         // Every match from every phone, not only the ones in this phone's database.
         val snapshot = AllMatches.snapshot(repository, appContext)
         _players.value = withContext(Dispatchers.Default) {
-            PlayerStatsCalculator.computePlayerStats(snapshot.matches, snapshot.innings, snapshot.ballEvents, merges)
+            PlayerStatsCalculator.computePlayerStats(snapshot.matches, snapshot.innings, snapshot.ballEvents, merges, superOvers = false, lineups = snapshot.lineups)
         }
         val validKeys = _players.value.map { it.playerKey }.toSet()
         _selectedKeys.value = _selectedKeys.value.filter { it in validKeys }.toSet()
@@ -165,15 +165,24 @@ class PlayerStatsViewModel(
             RecentPlayersStore.addName(appContext, name)
             _message.value = UiMessage("Merged ${selected.size} entries into $name.", undoMergeIds = newIds)
             setMergeMode(false)
+            shareMerges()
         }
+    }
+
+    /** The web page and the other phones get it straight away. */
+    private suspend fun shareMerges() {
+        val sent = TeamSyncManager(repository, appContext).syncMergesNow()
+        _cloudNote.value = if (sent) null else
+            "Saved on this phone. The web page and other phones get it when you're online: pull down to refresh."
     }
 
     /** Revert: splits merged players back apart (Admin / Manager only). */
     fun undoMerges(mergeIds: List<Long>) {
         if (!_canMerge.value || mergeIds.isEmpty()) return
         viewModelScope.launch {
-            repository.deletePlayerMerges(mergeIds)
+            TeamSyncManager(repository, appContext).revertMerges(mergeIds)
             _message.value = UiMessage(if (mergeIds.size == 1) "Merge reverted." else "${mergeIds.size} merges reverted.")
+            shareMerges()
         }
     }
 

@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.sync.AllMatches
 import com.example.cricketscorer.sync.ScoringTakeover
 import com.example.cricketscorer.ui.AccountScreen
 import com.example.cricketscorer.ui.AllPhonesMatches
@@ -214,6 +215,8 @@ fun CricketNavHost(
         ) { backStackEntry ->
             ArchivedMatchScreen(
                 matchKey = backStackEntry.arguments?.getString("key").orEmpty(),
+                playerMerges = { appContext.repository.getPlayerMerges() },
+                suggestion = { match -> AllMatches.suggestion(appContext.repository, appContext, match) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
