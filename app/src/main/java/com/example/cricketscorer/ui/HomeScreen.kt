@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import com.example.cricketscorer.data.isTest
 import com.example.cricketscorer.data.TestMode
 import android.content.Context
@@ -79,6 +81,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val myProfile = rememberMyProfile()
+    val isAdmin by viewModel.isAdmin.collectAsState()
+    var toDelete by remember { mutableStateOf<MatchEntity?>(null) }
     val myName = remember { UserProfileStore.get(context).name }
 
     LaunchedEffect(Unit) { viewModel.syncOnHome() }
@@ -153,12 +157,19 @@ fun HomeScreen(
                 }
                 if (recent.isEmpty()) item(key = "noRecent") { QuietText("Finished matches show here.") }
                 items(recent, key = { "recent_${it.matchId}" }) { m ->
-                    MatchSummaryCard(m, viewModel::matchCard, onClick = { onOpenMatch(m.matchId) }, info = dateOf(m.createdAt))
+                    MatchSummaryCard(m, viewModel::matchCard, onClick = { onOpenMatch(m.matchId) }, info = dateOf(m.createdAt),
+                        menu = if (isAdmin && m.isTest) listOf(MenuAction("Delete test match", danger = true) { toDelete = m }) else emptyList())
                 }
             }
         }
     }
 
+    toDelete?.let { m ->
+        ConfirmDialog(
+            "Delete test match?", DELETE_TEST_TEXT, confirm = "Delete", danger = true, onDismiss = { toDelete = null },
+            onConfirm = { viewModel.deleteMatch(m.matchId); toDelete = null }
+        )
+    }
     ShareDataStatusDialogs(state = shareState, onConfirmImport = { viewModel.confirmImport(it) }, onDismiss = { viewModel.dismissShareState() })
 }
 

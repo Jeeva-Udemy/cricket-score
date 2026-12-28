@@ -1,5 +1,6 @@
 package com.example.cricketscorer.sync
 
+import com.google.firebase.firestore.DocumentSnapshot
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -55,15 +56,18 @@ object MatchPhotos {
     fun listen(match: MatchEntity, onUpdate: (List<Photo>) -> Unit, onError: (Exception) -> Unit): ListenerRegistration =
         photos(match).whereEqualTo("matchKey", keyOf(match)).addSnapshotListener { snap, error ->
             if (error != null) { onError(error); return@addSnapshotListener }
-            if (snap != null) onUpdate(snap.documents.mapNotNull { d ->
-                Photo(
-                    id = d.id, fileId = d.getString("fileId") ?: return@mapNotNull null,
-                    width = d.getLong("width")?.toInt() ?: 0, height = d.getLong("height")?.toInt() ?: 0,
-                    addedBy = d.getString("addedBy").orEmpty(), deviceId = d.getString("deviceId").orEmpty(),
-                    addedAt = d.getLong("addedAt") ?: 0L
-                )
-            }.sortedBy { it.addedAt })
+            if (snap != null) onUpdate(snap.documents.mapNotNull { it.toPhoto() }.sortedBy { it.addedAt })
         }
+
+    private fun DocumentSnapshot.toPhoto(): Photo? {
+        val file = getString("fileId") ?: return null
+        return Photo(
+            id = id, fileId = file,
+            width = getLong("width")?.toInt() ?: 0, height = getLong("height")?.toInt() ?: 0,
+            addedBy = getString("addedBy").orEmpty(), deviceId = getString("deviceId").orEmpty(),
+            addedAt = getLong("addedAt") ?: 0L
+        )
+    }
 
     // ---------- adding ----------
 
@@ -125,6 +129,12 @@ object MatchPhotos {
     // ---------- removing ----------
 
     fun isMine(context: Context, photo: Photo): Boolean = photo.deviceId == CloudDeviceIdStore.getDeviceId(context)
+
+    /** Every photo of [match], for a match that is deleted itself. */
+    suspend fun deleteAll(context: Context, match: MatchEntity) {
+        photos(match).whereEqualTo("matchKey", keyOf(match)).get().await().documents.mapNotNull { it.toPhoto() }
+            .forEach { p -> runCatching { delete(context, match, p) } }
+    }
 
     /** Takes the photo off the match for everyone, and out of the Drive when it is this user's own. */
     suspend fun delete(context: Context, match: MatchEntity, photo: Photo) {

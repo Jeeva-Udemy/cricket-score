@@ -1,5 +1,6 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.data.isTest
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,6 +87,7 @@ fun MatchHistoryScreen(
     val showAllPhones = isAdmin && adminTab == 0 && !selecting
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<MatchEntity?>(null) }
+    var deleteTests by rememberSaveable { mutableStateOf(false) }
     var pickDate by rememberSaveable { mutableStateOf(false) }
     // UTC midnight of the chosen day, as the date picker gives it.
     var day by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -121,7 +123,10 @@ fun MatchHistoryScreen(
         } else ScreenBar("Matches", onBack = null, actions = {
             if (!showAllPhones && allMatches.isNotEmpty()) {
                 IconButton(onClick = { pickDate = true }) { Icon(Icons.Default.CalendarMonth, contentDescription = "Choose a day") }
-                MoreMenu(listOf(MenuAction("Select matches") { selectMode = true }))
+                MoreMenu(buildList {
+                    add(MenuAction("Select matches") { selectMode = true })
+                    if (isAdmin && allMatches.any { it.isTest }) add(MenuAction("Delete all test matches", danger = true) { deleteTests = true })
+                })
             }
         })
 
@@ -180,9 +185,17 @@ fun MatchHistoryScreen(
     toDelete?.let { match ->
         ConfirmDialog(
             "Delete match?",
-            "${match.teamAName} vs ${match.teamBName} is also removed from the team's shared matches and the web page. This can't be undone.",
+            if (match.isTest) DELETE_TEST_TEXT
+            else "${match.teamAName} vs ${match.teamBName} is also removed from the team's shared matches and the web page. This can't be undone.",
             confirm = "Delete", danger = true, onDismiss = { toDelete = null },
             onConfirm = { viewModel.deleteMatch(match.matchId); toDelete = null }
+        )
+    }
+    if (deleteTests) allMatches.count { it.isTest }.let { n ->
+        ConfirmDialog(
+            if (n == 1) "Delete 1 test match?" else "Delete $n test matches?", DELETE_TEST_TEXT,
+            confirm = "Delete", danger = true, onDismiss = { deleteTests = false },
+            onConfirm = { viewModel.deleteAllTestMatches(); deleteTests = false }
         )
     }
     if (confirmDelete) ConfirmDialog(
@@ -194,6 +207,8 @@ fun MatchHistoryScreen(
     ShareDataStatusDialogs(state = shareState, onConfirmImport = { viewModel.confirmImport(it) }, onDismiss = { viewModel.dismissShareState() })
     if (pickDate) MatchDayPicker(allMatches, day, onDismiss = { pickDate = false }) { day = it; pickDate = false }
 }
+
+internal const val DELETE_TEST_TEXT = "It is removed from this phone and from the web page, with its photos. Real matches are not touched. This can't be undone."
 
 private class DayGroup(val key: String, val matches: List<MatchEntity>)
 

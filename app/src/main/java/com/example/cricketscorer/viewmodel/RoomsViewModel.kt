@@ -1,5 +1,7 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.sync.TestMatches
+import com.example.cricketscorer.data.isTest
 import com.example.cricketscorer.data.TestMode
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -462,7 +464,9 @@ class RoomsViewModel(
         val ids = _selectedRoomMatchIds.value.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
+            val tests = ids.mapNotNull { repository.getMatch(it) }.filter { it.isTest }
             repository.deleteMatches(ids)
+            if (tests.isNotEmpty()) TestMatches.delete(appContext, repository, tests)
             _selectedRoomMatchIds.value = emptySet()
         }
     }

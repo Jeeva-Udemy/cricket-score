@@ -136,6 +136,13 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Existing User** on the login page — logs in with only the mobile number when it is in
+  `team_members`, e.g. after reinstalling; otherwise the person logs in as a new user with name,
+  mobile number and email. There is no OTP: a number is trusted as typed.
+- **Undo gives the ball back to its bowler**, also when the next over's bowler was already chosen.
+- **My account > Add my photo** links this phone's login number to a player; the icon on Home follows it.
+- **Delete test match** — on Home, in the match's menu and in Matches > This phone (one or all). A
+  finished test match shows in the web page's History with a TEST label, for a logged-in Admin only.
 - **Test matches (Admin)** — "Test match" when starting a match, or when creating a shared match.
   It stays out of stats, other phones' match lists, backups, the archive and the web page's history.
   Its code starts with TEST and it is mirrored only to the `test_...` collections (`data/TestMode.kt`).
@@ -191,7 +198,7 @@ much larger project)
   profile, a User adds/edits only their own. Career numbers come from the matches on the phone.
 - **All phones (Admin)** — Match History has an "All phones" tab with every match from every
   phone, who entered it, full scorecards, "Save to this phone" and Delete.
-- **Mandatory login** — name, mobile number and email are required. New numbers join as User;
+- **Mandatory login** — a new number needs name, mobile number and email. New numbers join as User;
   existing Managers and Admins keep their role. A removed member stays removed until re-added.
 - **Score from this phone** — if the scoring phone dies, open the match on any other phone (Live
   Match, or Match History) and tap *Score from this phone*. See SYNC_SETUP.md.

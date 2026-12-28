@@ -217,7 +217,8 @@ fun CricketNavHost(
                 onOpenPlayerProfiles = { navController.navigate("players") },
                 onOpenShareData = { navController.navigate("share") },
                 onOpenBackup = { navController.navigate("backup") },
-                onLogout = { loggedIn = false }
+                onLogout = { loggedIn = false },
+                profiles = { viewModel<PlayerProfilesViewModel>(factory = factory) }
             )
         }
 

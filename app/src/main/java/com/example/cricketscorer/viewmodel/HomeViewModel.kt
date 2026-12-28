@@ -1,5 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.sync.TestMatches
 import com.example.cricketscorer.data.isTest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
@@ -328,16 +329,19 @@ class HomeViewModel(
     /** Admin only: delete a single match (Match History card's delete button). */
     fun deleteMatch(matchId: Long) = deleteMatchesAsAdmin(listOf(matchId))
 
+    fun deleteAllTestMatches() = deleteMatchesAsAdmin(_matches.value.filter { it.isTest }.map { it.matchId })
+
     private fun deleteMatchesAsAdmin(idsToDelete: List<Long>) {
         if (!_isAdmin.value || idsToDelete.isEmpty()) return
 
         // Work out the team-cloud keys BEFORE the rows disappear.
-        val toDelete = _matches.value.filter { it.matchId in idsToDelete }
         // A test match was never published, so there is nothing to remove from the real lists.
-        val keys = toDelete.filter { !it.isTest }.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+        val (tests, toDelete) = _matches.value.filter { it.matchId in idsToDelete }.partition { it.isTest }
+        val keys = toDelete.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
 
         viewModelScope.launch {
-            repository.deleteMatches(idsToDelete)
+            repository.deleteMatches(toDelete.map { it.matchId })
+            if (tests.isNotEmpty()) TestMatches.delete(appContext, repository, tests)
             // Also drop any Live Match summary these (local) matches published.
             val devId = com.example.cricketscorer.data.CloudDeviceIdStore.getDeviceId(appContext)
             toDelete.forEach { m ->

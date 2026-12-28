@@ -1,5 +1,9 @@
 package com.example.cricketscorer.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +42,10 @@ import com.example.cricketscorer.viewmodel.LoginViewModel
 @Composable
 fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
     val working by viewModel.working.collectAsState()
+    val existingUser by viewModel.existingUser.collectAsState()
+    val problem by viewModel.problem.collectAsState()
     var form by remember { mutableStateOf(viewModel.savedProfile) }
+    BackHandler(enabled = existingUser && !working) { viewModel.showExistingUser(false) }
 
     Column(
         modifier = Modifier
@@ -64,22 +71,59 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
-        UserDetailsForm(form = form, onChange = { form = it })
-        WideButton(
-            if (working) "Logging in…" else "Log in",
-            enabled = !working && userDetailsValid(form),
-            onClick = { viewModel.login(form.name, form.mobile, form.email, onLoggedIn) }
-        )
+        if (existingUser) {
+            val valid = UserProfileStore.isValidMobile(form.mobile)
+            fun logIn() { if (valid && !working) viewModel.loginExisting(form.mobile, onLoggedIn) }
+            MobileField(
+                form.mobile, { form = form.copy(mobile = it); viewModel.clearProblem() },
+                hint = "The number you logged in with before", last = true, onDone = ::logIn
+            )
+            problem?.let { ErrorText(it, Modifier.fillMaxWidth()) }
+            WideButton(if (working) "Checking…" else "Log in", enabled = !working && valid, onClick = ::logIn)
+            OutlinedButton(
+                onClick = { viewModel.showExistingUser(false) }, enabled = !working, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) { Text("New User") }
+        } else {
+            UserDetailsForm(form = form, onChange = { form = it })
+            WideButton(
+                if (working) "Logging in…" else "Log in",
+                enabled = !working && userDetailsValid(form),
+                onClick = { viewModel.login(form.name, form.mobile, form.email, onLoggedIn) }
+            )
+            OutlinedButton(
+                onClick = { viewModel.showExistingUser(true) }, enabled = !working, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) { Text("Existing User") }
+        }
     }
 }
 
-internal fun userDetailsValid(p: UserProfileStore.Profile): Boolean =
-    p.name.isNotBlank() && UserProfileStore.isValidMobile(p.mobile) && UserProfileStore.isValidEmail(p.email)
+/** [emailNeeded] = false for someone who logged in with only their number and has no email here. */
+internal fun userDetailsValid(p: UserProfileStore.Profile, emailNeeded: Boolean = true): Boolean =
+    p.name.isNotBlank() && UserProfileStore.isValidMobile(p.mobile) &&
+        (UserProfileStore.isValidEmail(p.email) || (!emailNeeded && p.email.isBlank()))
+
+@Composable
+private fun MobileField(value: String, onChange: (String) -> Unit, hint: String, last: Boolean = false, onDone: () -> Unit = {}) {
+    val wrong = value.isNotBlank() && !UserProfileStore.isValidMobile(value)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("Mobile number") },
+        prefix = { Text("+91 ") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if (last) ImeAction.Done else ImeAction.Next),
+        keyboardActions = if (last) KeyboardActions(onDone = { onDone() }) else KeyboardActions(),
+        isError = wrong,
+        supportingText = { Text(if (wrong) "Enter a 10-digit mobile number" else hint) },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
 
 /** Name / mobile / email, all mandatory — on the login page and in "Edit profile". */
 @Composable
 internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProfileStore.Profile) -> Unit) {
-    val mobileWrong = form.mobile.isNotBlank() && !UserProfileStore.isValidMobile(form.mobile)
     val emailWrong = form.email.isNotBlank() && !UserProfileStore.isValidEmail(form.email)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
@@ -90,17 +134,7 @@ internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProf
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
-            value = form.mobile,
-            onValueChange = { onChange(form.copy(mobile = it)) },
-            label = { Text("Mobile number") },
-            prefix = { Text("+91 ") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-            isError = mobileWrong,
-            supportingText = { Text(if (mobileWrong) "Enter a 10-digit mobile number" else "Your team finds you by this number") },
-            modifier = Modifier.fillMaxWidth()
-        )
+        MobileField(form.mobile, { onChange(form.copy(mobile = it)) }, hint = "Your team finds you by this number")
         OutlinedTextField(
             value = form.email,
             onValueChange = { onChange(form.copy(email = it.trim())) },

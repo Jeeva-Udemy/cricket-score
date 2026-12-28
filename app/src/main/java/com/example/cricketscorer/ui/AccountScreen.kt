@@ -1,5 +1,6 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.viewmodel.PlayerProfilesViewModel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,17 +53,25 @@ fun AccountScreen(
     onOpenPlayerProfiles: () -> Unit,
     onOpenShareData: () -> Unit,
     onOpenBackup: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    profiles: @Composable () -> PlayerProfilesViewModel
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val myProfile = rememberMyProfile()
+    var photoMessage by remember { mutableStateOf<String?>(null) }
     var showPhoto by remember { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
     var adminLogin by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(photoMessage) {
+        photoMessage?.let {
+            snackbar.showSnackbar(it)
+            photoMessage = null
+        }
+    }
     LaunchedEffect(state.message, state.error) {
         (state.error ?: state.message)?.let {
             snackbar.showSnackbar(it)
@@ -78,7 +87,7 @@ fun AccountScreen(
             WicktCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val hasPhoto = !myProfile?.thumbnail.isNullOrBlank()
-                    PlayerPhoto(myProfile?.thumbnail, state.profile.name.ifBlank { "?" }, 64.dp, onClick = { if (hasPhoto) showPhoto = true else onOpenPlayerProfiles() })
+                    PlayerPhoto(myProfile?.thumbnail, state.profile.name.ifBlank { "?" }, 64.dp, onClick = if (hasPhoto) ({ showPhoto = true }) else null)
                     Column(Modifier.weight(1f)) {
                         Text(state.profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         QuietText(state.profile.mobile.ifBlank { "Mobile number not set" })
@@ -87,6 +96,7 @@ fun AccountScreen(
                     // Roles are only shown to Admins.
                     if (state.role == TeamRole.ADMIN) Tag("Admin")
                 }
+                MyPhotoButtons(myProfile, profiles) { photoMessage = it }
                 OutlinedButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit login details") }
             }
             WicktCard(padding = PaddingValues(vertical = 4.dp)) {

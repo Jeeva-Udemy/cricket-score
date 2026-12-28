@@ -1,5 +1,7 @@
 package com.example.cricketscorer.viewmodel
 
+import com.example.cricketscorer.sync.TestMatches
+import com.example.cricketscorer.data.TestMode
 import com.example.cricketscorer.data.isTest
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -771,6 +773,21 @@ class ScoringViewModel(
     fun canEditPlayers(): Boolean = _uiState.value.match?.isTest != true && (_uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
         UserProfileStore.cachedRole(appContext)?.canPublish == true)
 
+    /** Test matches can be deleted right from their own page, by an Admin. */
+    fun canDeleteTest(): Boolean = _uiState.value.match?.isTest == true && TestMode.isAdmin(appContext)
+
+    /** Call after leaving the page. Goes on in the background. */
+    fun deleteTestMatch() {
+        val match = _uiState.value.match ?: return
+        if (!canDeleteTest()) return
+        cloudListener?.remove()
+        roomListener?.remove()
+        observeJob?.cancel()
+        cloudPushJob?.cancel()
+        // After an upload that is under way, which would put the match back.
+        pushScope.launch { pushMutex.withLock { TestMatches.delete(appContext, repository, listOf(match)) } }
+    }
+
     // ---- Rooms ----
 
     /** True when [shareCode] belongs to a Room THIS device currently belongs to — used to show
@@ -1124,6 +1141,9 @@ class ScoringViewModel(
                 strikerName = lastBall.preStrikerName,
                 nonStrikerName = lastBall.preNonStrikerName,
                 nextBatsmanNumber = lastBall.preNextBatsmanNumber,
+                // The ball goes back to who bowled it. After an over, the next over's bowler may
+                // already have been chosen; the ball entered again would count for them.
+                currentBowlerName = lastBall.bowlerName.ifBlank { liveInn.currentBowlerName },
                 isCompleted = lastBall.preIsCompleted
             )
             val reopenedMatch = if (match.isCompleted) {

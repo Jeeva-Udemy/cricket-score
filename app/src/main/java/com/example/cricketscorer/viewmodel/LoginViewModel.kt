@@ -14,7 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * First screen of the app: name, mobile number and email are all mandatory. Logging in adds the
+ * First screen of the app. Someone already in the team can choose "Existing User" and
+ * give only their mobile number. For everyone else, name, mobile number and email are all mandatory. Logging in adds the
  * number to the team as a User; a number that already is a Manager or Admin keeps that role.
  *
  * Works without internet too (grounds often have none): the details are saved on the phone and
@@ -30,6 +31,48 @@ class LoginViewModel(
 
     private val _working = MutableStateFlow(false)
     val working: StateFlow<Boolean> = _working.asStateFlow()
+
+    /** False = the login page with all details; true = "Existing User", only the mobile number. */
+    private val _existingUser = MutableStateFlow(false)
+    val existingUser: StateFlow<Boolean> = _existingUser.asStateFlow()
+
+    /** Why logging in with only the number didn't work. */
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    fun showExistingUser(show: Boolean) {
+        _existingUser.value = show
+        _problem.value = null
+    }
+
+    fun clearProblem() { _problem.value = null }
+
+    /** "Existing User": logs in only when [mobile] is in the team list; else says what to do. */
+    fun loginExisting(mobile: String, onLoggedIn: () -> Unit) {
+        if (_working.value) return
+        _working.value = true
+        _problem.value = null
+        viewModelScope.launch {
+            val number = UserProfileStore.normalizeMobile(mobile)
+            val answer = withTimeoutOrNull(12_000L) { runCatching { TeamHub.getMember(number) } }
+            val member = answer?.getOrNull()
+            _working.value = false
+            when {
+                answer == null || answer.isFailure ->
+                    _problem.value = "Couldn't check this number. Check your internet and try again."
+                member == null -> _problem.value = "This number isn't registered. Please log in as a new user."
+                // Added by an Admin with only the number.
+                member.name.isBlank() ->
+                    _problem.value = "This number is in the team, but without a name. Please log in as a new user once. Your role stays the same."
+                else -> {
+                    UserProfileStore.saveReturning(appContext, member.name, number)
+                    UserProfileStore.setCachedRole(appContext, member.role)
+                    showExistingUser(false)
+                    onLoggedIn()
+                }
+            }
+        }
+    }
 
     fun login(name: String, mobile: String, email: String, onLoggedIn: () -> Unit) {
         if (_working.value) return

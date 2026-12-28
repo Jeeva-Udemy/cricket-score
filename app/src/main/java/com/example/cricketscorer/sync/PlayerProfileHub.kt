@@ -1,5 +1,8 @@
 package com.example.cricketscorer.sync
 
+import com.google.firebase.firestore.SetOptions
+import com.example.cricketscorer.stats.PlayerIdentity
+import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.data.PlayerProfile
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -34,27 +37,27 @@ object PlayerProfileHub {
             if (snap != null) onUpdate(snap.documents.mapNotNull { it.toProfile() })
         }
 
+    /** Follows the profile of the person using this phone, see [mineOf]. */
+    fun listenMine(mobile: String, name: String, onUpdate: (PlayerProfile?) -> Unit): ListenerRegistration =
+        listen(onUpdate = { onUpdate(mineOf(it, mobile, name)) }, onError = {})
+
     /**
-     * Follows the profile of the person using this phone: the one with their login number, else the
-     * only one with exactly their name that belongs to no other number.
+     * The profile with this login number; else the only one with this name, if it belongs to no
+     * other number. A profile with a photo goes before one without.
      */
-    fun listenMine(mobile: String, name: String, onUpdate: (PlayerProfile?) -> Unit): ListenerRegistration {
-        var byMobile: PlayerProfile? = null
-        var byName: PlayerProfile? = null
-        val listeners = mutableListOf<ListenerRegistration>()
-        if (mobile.isNotBlank()) listeners += profiles().whereEqualTo("ownerMobile", mobile).addSnapshotListener { snap, _ ->
-            if (snap != null) {
-                byMobile = snap.documents.mapNotNull { it.toProfile() }.maxByOrNull { it.updatedAtMs }
-                onUpdate(byMobile ?: byName)
-            }
-        }
-        if (name.isNotBlank()) listeners += profiles().whereEqualTo("name", name).addSnapshotListener { snap, _ ->
-            if (snap != null) {
-                byName = snap.documents.mapNotNull { it.toProfile() }.singleOrNull()?.takeIf { it.ownerMobile.isBlank() }
-                onUpdate(byMobile ?: byName)
-            }
-        }
-        return ListenerRegistration { listeners.forEach { it.remove() } }
+    internal fun mineOf(profiles: List<PlayerProfile>, mobile: String, name: String): PlayerProfile? {
+        val own = profiles.filter { mobile.isNotBlank() && UserProfileStore.normalizeMobile(it.ownerMobile) == mobile }
+        own.maxWithOrNull(compareBy({ it.thumbnail.isNotBlank() }, { it.updatedAtMs }))?.let { return it }
+        return profiles.filter { name.isNotBlank() && PlayerIdentity.keyPart(it.name) == PlayerIdentity.keyPart(name) }
+            .singleOrNull()?.takeIf { it.ownerMobile.isBlank() }
+    }
+
+    /** Saves [profile] as the one profile of its login number; other profiles lose that number. */
+    suspend fun saveMine(profile: PlayerProfile, photo: PhotoChange) {
+        save(profile, photo)
+        profiles().whereEqualTo("ownerMobile", profile.ownerMobile).get().await().documents
+            .filter { it.id != profile.id && (profile.id.isNotBlank() || it.getString("name") != profile.name || it.getString("team").orEmpty() != profile.team) }
+            .forEach { it.reference.set(mapOf("ownerMobile" to ""), SetOptions.merge()).await() }
     }
 
     suspend fun save(profile: PlayerProfile, photo: PhotoChange) {

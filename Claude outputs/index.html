@@ -290,9 +290,10 @@ const fail=e=>{
 const skel=()=>'<div class="sk" style="height:70px"></div><div class="sk" style="height:220px"></div><div class="sk" style="height:160px"></div>';
 const LIVE_MS=12*3600*1000;
 /* Test matches (started by an Admin in the app) have a code that starts with TEST and live in their
-   own test_... collections. Only an Admin sees them here, and they never reach History or the stats. */
+   own test_... collections. Only an Admin sees them, under Live while they are played and in History
+   with a TEST label. They never count in Dashboard or Players. */
 const isTestCode=c=>/^TEST/.test(c)&&c.length>=8;
-let testDocs=[],testUnsub=null;
+let testDocs=[],testUnsub=null,testMatches=[],testUnsub2=null;
 let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null,loaded=false;
 
 /* ---------- tabs ---------- */
@@ -440,8 +441,8 @@ function renderMatch(){
     $(el).innerHTML=list.map(([k,l])=>`<button class="btn" role="tab" aria-selected="${k===on}" data-k="${k}">${esc(l)}</button>`).join("");
     $$(el+" button").forEach(b=>b.onclick=()=>pick(b.dataset.k))};
   tabs("#mInn",inns.map(i=>[i.inningsNumber,innName(i)]),inn.inningsNumber,k=>{view.inn=+k;renderMatch()});
-  const n=photos.length;
-  tabs("#mTab",[["card","Scorecard"],["overs","Overs"],["team","Players"],["photos",n?"Photos ("+n+")":"Photos"]],view.tab,k=>{view.tab=k;renderMatch()});
+  const n=photos.length,test=view.kind==="live"&&isTestCode(view.arg);
+  tabs("#mTab",[["card","Scorecard"],["overs","Overs"],...(test?[]:[["team","Players"]]),["photos",n?"Photos ("+n+")":"Photos"]],view.tab,k=>{view.tab=k;renderMatch()});
   $("#mBody").innerHTML=view.tab==="card"?card(inn,balls):view.tab==="team"?playersHTML(view.x):view.tab==="photos"?photosHTML():oversHTML(inn,balls);
   $("#mInn").hidden=view.tab==="team"||view.tab==="photos"; /* these are per match, not per innings */
   $$("#mBody .ph").forEach(b=>b.onclick=()=>openPhoto(+b.dataset.i));
@@ -454,7 +455,7 @@ $("#mBody").addEventListener("touchstart",e=>{const t=e.touches[0],sc=e.target.c
 $("#mBody").addEventListener("touchend",e=>{
   const t=e.changedTouches[0],dx=t.clientX-sx;
   if(!sw||!view||!view.x||Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(t.clientY-sy))return;
-  const T3=["card","overs","team","photos"],to=T3[T3.indexOf(view.tab)+(dx<0?1:-1)];if(to){view.tab=to;renderMatch()}
+  const T3=["card","overs",...(view.kind==="live"&&isTestCode(view.arg)?[]:["team"]),"photos"],to=T3[T3.indexOf(view.tab)+(dx<0?1:-1)];if(to){view.tab=to;renderMatch()}
 },{passive:true});
 
 /* ---------- photos ----------
@@ -576,8 +577,11 @@ function renderLive(){
 }
 const liveRow=d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}};
 function followTests(){
-  if(testUnsub){testUnsub();testUnsub=null}testDocs=[];
+  if(testUnsub){testUnsub();testUnsub=null}if(testUnsub2){testUnsub2();testUnsub2=null}testDocs=[];testMatches=[];
   if(isAdmin)testUnsub=onSnapshot(collection(db,"test_live_scores"),s=>{testDocs=s.docs.map(liveRow);renderLive()},e=>console.warn("test matches:",e.message));
+  if(isAdmin)testUnsub2=onSnapshot(collection(db,"test_liveMatches"),s=>{
+    testMatches=s.docs.flatMap(d=>{try{return fromPayload(JSON.parse(d.data().payload)).map(x=>({...x,test:d.id}))}catch(e){return []}}).filter(x=>x.balls.length||x.m.isCompleted);
+    renderHist()},e=>console.warn("test matches:",e.message));
 }
 onSnapshot(collection(db,"live_scores"),snap=>{
   liveDocs=snap.docs.map(liveRow);
@@ -603,19 +607,20 @@ function winner(x){
 function scoreLine(x){return x.inns.filter(i=>!i.isSuperOver).map(i=>`${esc(i.battingTeam)} ${i.totalRuns}/${i.wickets}`).join(" · ")}
 function renderHist(){
   const f=$("#dateF").value,days=new Map(),wasOpen=new Set($$("#histList .day.open").map(d=>d.dataset.k));
-  matches.filter(x=>!f||dayKey(x.m.createdAt)===f).sort((a,b)=>b.m.createdAt-a.m.createdAt)
+  const all=[...matches,...(isAdmin?testMatches:[])];
+  all.filter(x=>!f||dayKey(x.m.createdAt)===f).sort((a,b)=>b.m.createdAt-a.m.createdAt)
     .forEach(x=>{const k=dayKey(x.m.createdAt);if(!days.has(k))days.set(k,[]);days.get(k).push(x)});
-  $("#histList").innerHTML=days.size?[...days].map(([k,list])=>`<div class="day${f||wasOpen.has(k)?" open":""}" data-k="${k}"><button aria-expanded="${!!(f||wasOpen.has(k))}"><span>${new Date(k+"T00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span><span style="color:var(--mut)">${list.length} match${list.length>1?"es":""}</span></button><div class="ms">${list.map(x=>`<div class="mw"><button class="m ${({A:"wa",T:"t"})[winner(x)]||""}" data-i="${matches.indexOf(x)}"><b>${esc(x.m.teamAName)} v ${esc(x.m.teamBName)}</b><br><small>${scoreLine(x)}</small><br><small class="res">${esc(x.m.resultSummary||(x.m.isCompleted?"Completed":"In progress"))}</small></button>${isAdmin?`<button class="del" data-d="${matches.indexOf(x)}" aria-label="Delete match">Delete</button>`:""}</div>`).join("")}</div></div>`).join(""):'<div class="empty">No matches found.</div>';
+  $("#histList").innerHTML=days.size?[...days].map(([k,list])=>`<div class="day${f||wasOpen.has(k)?" open":""}" data-k="${k}"><button aria-expanded="${!!(f||wasOpen.has(k))}"><span>${new Date(k+"T00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span><span style="color:var(--mut)">${list.length} match${list.length>1?"es":""}</span></button><div class="ms">${list.map(x=>`<div class="mw"><button class="m ${({A:"wa",T:"t"})[winner(x)]||""}" data-i="${all.indexOf(x)}">${x.test?'<span class="test">TEST</span> ':""}<b>${esc(x.m.teamAName)} v ${esc(x.m.teamBName)}</b><br><small>${scoreLine(x)}</small><br><small class="res">${esc(x.m.resultSummary||(x.m.isCompleted?"Completed":"In progress"))}</small></button>${isAdmin?`<button class="del" data-d="${all.indexOf(x)}" aria-label="Delete match">Delete</button>`:""}</div>`).join("")}</div></div>`).join(""):'<div class="empty">No matches found.</div>';
   $$("#histList .day>button").forEach(b=>b.onclick=()=>{const d=b.parentElement;d.classList.toggle("open");b.setAttribute("aria-expanded",d.classList.contains("open"))});
-  $$("#histList .m").forEach(b=>b.onclick=()=>go("match/"+matchId(matches[+b.dataset.i])));
-  $$("#histList .del").forEach(b=>b.onclick=()=>deleteMatch(matches[+b.dataset.d]));
+  $$("#histList .m").forEach(b=>b.onclick=()=>{const x=all[+b.dataset.i];go(x.test?"live/"+encodeURIComponent(x.test):"match/"+matchId(x))});
+  $$("#histList .del").forEach(b=>b.onclick=()=>{const x=all[+b.dataset.d];x.test?deleteTest(x):deleteMatch(x)});
 }
 
 /* ---------- admin (client-side gate: same root login as the app; Firestore rules are what really allow writes) ---------- */
 const ADMIN_HASH="4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2";
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 let isAdmin=false;try{isAdmin=sessionStorage.getItem("wickt_admin")==="1"}catch(e){}
-function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";followTests();renderLive();if(matches.length)renderHist();if(view&&view.x&&view.tab==="team")renderMatch()}
+function syncAdminUi(){$("#adm").setAttribute("aria-pressed",isAdmin);$("#adm").textContent=isAdmin?"Admin: on (log out)":"Admin";followTests();renderLive();if(loaded||matches.length)renderHist();if(view&&view.x&&view.tab==="team")renderMatch()}
 $("#adm").onclick=()=>{
   if(isAdmin){isAdmin=false;try{sessionStorage.removeItem("wickt_admin")}catch(e){}syncAdminUi();return}
   openDialog("Admin login",`<div class="fld"><input id="aU" placeholder="Username" autocomplete="username" autocapitalize="off"><input id="aP" type="password" placeholder="Password" autocomplete="current-password"><div class="msg" id="aM" role="alert"></div><button class="btn" id="aGo">Log in</button></div>`);
@@ -628,6 +633,16 @@ $("#adm").onclick=()=>{
   };
   $("#aGo").onclick=go;$("#aP").onkeydown=e=>{if(e.key==="Enter")go()};$("#aU").focus();
 };
+/* A test match: only its own test_... documents, nothing of the real matches. */
+async function deleteTest(x){
+  if(!isAdmin||!x||!isTestCode(x.test))return;
+  if(!confirm("Delete the test match "+x.m.teamAName+" v "+x.m.teamBName+" from the web page?\n\nTo remove it from the phone too, delete it in the app."))return;
+  try{
+    const ph=await getDocs(query(collection(db,"test_match_photos"),where("matchKey","==",appKey(x.m))));
+    await Promise.all(ph.docs.map(d=>deleteDoc(doc(db,"test_match_photos",d.id))));
+    await deleteDoc(doc(db,"test_live_scores",x.test));await deleteDoc(doc(db,"test_liveMatches",x.test));
+  }catch(e){fail(e)}
+}
 async function deleteMatch(x){
   if(!isAdmin||!x)return;
   const name=x.m.teamAName+" v "+x.m.teamBName+" ("+new Date(x.m.createdAt).toLocaleString()+")";

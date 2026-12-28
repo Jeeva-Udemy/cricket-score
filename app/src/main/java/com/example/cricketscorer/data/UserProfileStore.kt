@@ -40,6 +40,7 @@ object UserProfileStore {
     private const val KEY_NAME = "name"
     private const val KEY_MOBILE = "mobile"
     private const val KEY_EMAIL = "email"
+    private const val KEY_RETURNING = "returning_member"
     private const val KEY_ONBOARDED = "onboarded"
     private const val KEY_ADMIN_SESSION = "root_admin_session"
     private const val KEY_LAST_TEAM_SYNC = "last_team_sync"
@@ -71,7 +72,15 @@ object UserProfileStore {
     /** Login is mandatory: name, a valid mobile number and a valid email must all be filled in.
      *  Phones that skipped this in an older version are asked once, with what they had filled in. */
     fun isLoggedIn(c: Context): Boolean = get(c).let {
-        it.name.isNotBlank() && isValidMobile(it.mobile) && isValidEmail(it.email)
+        it.name.isNotBlank() && isValidMobile(it.mobile) && (isValidEmail(it.email) || prefs(c).getBoolean(KEY_RETURNING, false))
+    }
+
+    /** Someone already in the team logs in on a new phone with only their number. Their email was
+     *  given the first time, so it isn't asked again. */
+    fun saveReturning(c: Context, name: String, mobile: String) {
+        save(c, name, mobile, "")
+        prefs(c).edit().putBoolean(KEY_RETURNING, true).apply()
+        setRegisteredMobile(c, normalizeMobile(mobile))
     }
 
     /** The mobile number this phone has already registered in the team list (see
@@ -84,7 +93,7 @@ object UserProfileStore {
     fun logout(c: Context) {
         prefs(c).edit()
             .remove(KEY_NAME).remove(KEY_MOBILE).remove(KEY_EMAIL).remove(KEY_ONBOARDED)
-            .remove(KEY_ADMIN_SESSION).remove("cached_role").remove("registered_mobile")
+            .remove(KEY_ADMIN_SESSION).remove(KEY_RETURNING).remove("cached_role").remove("registered_mobile")
             // The next person gets everything the team shared, not only what's new since now.
             .remove(KEY_LAST_TEAM_SYNC)
             .apply()

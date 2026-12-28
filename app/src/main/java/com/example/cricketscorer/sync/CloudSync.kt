@@ -202,6 +202,12 @@ object CloudSync {
         runCatching { rooms(code).document(code).delete().await() }
     }
 
+    /** Removes only the live copy of a shared match; the shared match itself (its code) stays. */
+    suspend fun deleteLiveCopy(code: String) {
+        runCatching { FirebaseFirestore.getInstance().collection(named(LIVE_COLLECTION, code)).document(code).delete().await() }
+        runCatching { matches(code).document(code).delete().await() }
+    }
+
     /** Read-only stream of a live match's full snapshot, for the Live Match detail screen.
      *  Unlike [listen] it does not skip this device's own writes. */
     fun listenLiveSnapshot(

@@ -297,7 +297,7 @@ internal fun ProfileDialog(
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { UserDetailsForm(form = form, onChange = { form = it }) } },
         confirmButton = {
-            Button(onClick = { onSave(form.name, form.mobile, form.email) }, enabled = userDetailsValid(form)) { Text("Save") }
+            Button(onClick = { onSave(form.name, form.mobile, form.email) }, enabled = userDetailsValid(form, emailNeeded = initial.email.isNotBlank())) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
