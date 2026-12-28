@@ -106,7 +106,7 @@ fun AllPhonesMatches(viewModel: AdminMatchesViewModel, onOpen: (matchKey: String
                 item(key = "empty") {
                     Text(
                         if (state.matches.isEmpty())
-                            "Nothing here yet. Each phone uploads its matches the next time it opens this version of the app online."
+                            "Nothing here yet. Pull down to look again."
                         else "No match fits that search.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

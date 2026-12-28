@@ -192,7 +192,9 @@ class HomeViewModel(
         if (now - lastArchiveRun < 2 * 60_000L) return
         lastArchiveRun = now
         withContext(Dispatchers.IO) {
-            runCatching { TeamSyncManager(repository, appContext).archiveChanged() }
+            val manager = TeamSyncManager(repository, appContext)
+            if (_isAdmin.value) runCatching { manager.collectFromCloud() }
+            runCatching { manager.archiveChanged() }
         }
     }
 

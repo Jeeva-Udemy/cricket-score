@@ -80,6 +80,7 @@ class TeamSyncManager(
             withTimeoutOrNull(30_000L) {
                 runCatching { registerIfNeeded() }
                 runCatching { sync(effectiveRole()) }
+                if (effectiveRole() == TeamRole.ADMIN) runCatching { collectFromCloud() }
                 runCatching { archiveChanged() }
             }
         }
@@ -98,6 +99,19 @@ class TeamSyncManager(
             val balls = innings.sumOf { ballCount[it.inningsId] ?: 0 }
             archiveLocked(match, innings, balls)
         }
+    }
+
+    /**
+     * Admin phones only: adds matches that phones with an older app version already have in the
+     * cloud (see [MatchArchive.collect]). The first run reads everything, later runs only changes.
+     */
+    suspend fun collectFromCloud() = archiveLock.withLock {
+        val startedAt = System.currentTimeMillis()
+        // 10 minute overlap: phone clocks differ a little, and looking twice is harmless.
+        val since = UserProfileStore.lastCloudCollect(context)?.minus(10 * 60_000L)
+        val names = runCatching { TeamHub.memberNames() }.getOrDefault(emptyMap())
+        MatchArchive.collect(since) { names[it].orEmpty() }
+        UserProfileStore.setLastCloudCollect(context, startedAt) // only reached when all went well
     }
 
     /** Archives one match while it is being scored: at most every 2 minutes, and always when it

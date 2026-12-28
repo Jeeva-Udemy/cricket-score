@@ -10,10 +10,12 @@ import com.example.cricketscorer.sync.MatchArchive
 import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Match History → "All phones" (Admin only): every match entered on any phone. */
@@ -38,8 +40,10 @@ class AdminMatchesViewModel(
 
     init {
         viewModelScope.launch {
-            if (TeamSyncManager(repository, appContext).effectiveRole() == TeamRole.ADMIN) start()
-            else _state.value = UiState(loading = false, error = "Only an Admin can see matches from all phones.")
+            if (TeamSyncManager(repository, appContext).effectiveRole() == TeamRole.ADMIN) {
+                start()
+                collect()
+            } else _state.value = UiState(loading = false, error = "Only an Admin can see matches from all phones.")
         }
     }
 
@@ -55,8 +59,20 @@ class AdminMatchesViewModel(
                     if (manager.effectiveRole() == TeamRole.ADMIN) start()
                 }
             }
+            if (listener != null) collect()
             _state.value = _state.value.copy(refreshing = false)
         }
+    }
+
+    /** Matches of phones that still run an older app version; they appear in the list by themselves. */
+    private suspend fun collect() {
+        _state.value = _state.value.copy(refreshing = true)
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(120_000L) { // the first time reads every match in the cloud
+                runCatching { TeamSyncManager(repository, appContext).collectFromCloud() }
+            }
+        }
+        _state.value = _state.value.copy(refreshing = false)
     }
 
     private fun start() {

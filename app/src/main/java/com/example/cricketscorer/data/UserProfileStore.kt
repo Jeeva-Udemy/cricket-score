@@ -118,6 +118,10 @@ object UserProfileStore {
     fun setPublishedFingerprints(c: Context, map: Map<String, String>) =
         prefs(c).edit().putStringSet(KEY_PUBLISHED, map.map { "${it.key}=${it.value}" }.toSet()).apply()
 
+    /** Admin phones: when older phones' matches were last collected (TeamSyncManager.collectFromCloud). */
+    fun lastCloudCollect(c: Context): Long? = prefs(c).getLong("last_cloud_collect", 0L).takeIf { it > 0 }
+    fun setLastCloudCollect(c: Context, t: Long) = prefs(c).edit().putLong("last_cloud_collect", t).apply()
+
     /** Same idea for the Admin archive of every match (see sync/MatchArchive). */
     fun archivedFingerprints(c: Context): Map<String, String> =
         (prefs(c).getStringSet("archived_fingerprints", emptySet()) ?: emptySet())

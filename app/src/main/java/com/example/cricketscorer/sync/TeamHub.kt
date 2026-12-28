@@ -88,6 +88,10 @@ object TeamHub {
             )
         }
 
+    /** mobile -> name of everyone in the team list. */
+    suspend fun memberNames(): Map<String, String> =
+        members().get().await().documents.associate { it.id to it.getString("name").orEmpty() }
+
     suspend fun upsertMember(mobile: String, name: String, role: TeamRole, addedBy: String) {
         members().document(mobile).set(
             mapOf(

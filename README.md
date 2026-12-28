@@ -134,6 +134,9 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **"All phones" without updating every phone** — an Admin's phone collects the matches that older
+  app versions already have in Firestore (`liveMatches`, `team_matches`) into the archive
+  (`MatchArchive.collect`), so only the Admin needs the new version.
 - **Player Stats, Rankings, Dashboard and Player Profiles count every match from every phone**, not
   only the matches on this phone (`sync/AllMatches.kt`). Each match counts once. Matches of other
   phones are downloaded once and kept as files, so the numbers also show without internet. Matches

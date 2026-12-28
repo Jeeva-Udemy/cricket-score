@@ -4,12 +4,14 @@ import android.os.Build
 import com.example.cricketscorer.backup.BackupSerializer
 import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.stats.AllMatchesMerger
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 
 /**
  * Admin's "All phones" match history: every phone uploads every match it has, whatever the
@@ -53,15 +55,19 @@ object MatchArchive {
     /** Should a copy from this phone replace the stored one? Kept free of Firestore for clarity. */
     internal fun shouldWrite(
         storedDevice: String?, storedLastBall: Long, storedCompleted: Boolean,
-        myDevice: String, myLastBall: Long, myCompleted: Boolean
+        myDevice: String, myLastBall: Long, myCompleted: Boolean, createdHere: Boolean = false
     ): Boolean = storedDevice == null || storedDevice == myDevice ||
+        // Collected from the cloud without knowing the phone: the phone itself knows better.
+        (createdHere && storedDevice.startsWith(COLLECTED) && myLastBall >= storedLastBall) ||
         myLastBall > storedLastBall || (myCompleted && !storedCompleted && myLastBall >= storedLastBall)
 
     suspend fun upload(
         key: String,
         snapshot: BackupSnapshot,
         deviceId: String,
-        profile: UserProfileStore.Profile
+        profile: UserProfileStore.Profile,
+        phoneModel: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+        updatedAt: Long = System.currentTimeMillis()
     ) {
         val match = snapshot.matches.firstOrNull() ?: return
         val lastBall = lastBallAt(snapshot)
@@ -86,10 +92,10 @@ object MatchArchive {
             "enteredBy" to match.enteredBy.orEmpty(),
             "uploadedByName" to profile.name,
             "uploadedByMobile" to profile.mobile,
-            "phoneModel" to "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+            "phoneModel" to phoneModel,
             "deviceId" to deviceId,
             "lastBallAt" to lastBall,
-            "updatedAtMillis" to System.currentTimeMillis(),
+            "updatedAtMillis" to updatedAt,
             "updatedAt" to FieldValue.serverTimestamp()
         )
         val payload = BackupSerializer.toJson(snapshot)
@@ -97,7 +103,8 @@ object MatchArchive {
             val stored = t.get(index().document(key))
             val write = stored.getBoolean("deleted") != true && shouldWrite(
                 stored.getString("deviceId"), stored.getLong("lastBallAt") ?: 0L,
-                stored.getBoolean("isCompleted") ?: false, deviceId, lastBall, match.isCompleted
+                stored.getBoolean("isCompleted") ?: false, deviceId, lastBall, match.isCompleted,
+                createdHere = match.originDeviceId == deviceId
             )
             if (write) {
                 t.set(index().document(key), summary)
@@ -106,6 +113,61 @@ object MatchArchive {
             write
         }.await()
     }
+
+    // ---------- Matches other phones already put in the cloud ----------
+
+    /** Prefix of "deviceId" for entries made by [collect] instead of by the phone itself. */
+    private const val COLLECTED = "cloud:"
+
+    /**
+     * Run on an Admin's phone. App versions from before this archive don't write to it, but they do
+     * mirror every match they score to liveMatches (and Admins / Managers share theirs in
+     * team_matches). This copies whatever the archive lacks from there, so the Admin sees those
+     * matches without the other phones being updated.
+     *
+     * [since]: only look at what changed after this time; null = everything. Throws when offline.
+     * Returns how many matches were added or updated.
+     */
+    suspend fun collect(since: Long?, memberName: (mobile: String) -> String): Int {
+        val team = db().collection("team_matches")
+            .let { c -> if (since == null) c.get(Source.SERVER) else c.whereGreaterThan("updatedAtMillis", since).get(Source.SERVER) }
+            .await().documents.map { Found(it, it.getLong("updatedAtMillis") ?: 0L, it.getString("publishedBy").orEmpty()) }
+        val live = db().collection("liveMatches")
+            .let { c -> if (since == null) c.get(Source.SERVER) else c.whereGreaterThan("updatedAt", Date(since)).get(Source.SERVER) }
+            .await().documents.map { Found(it, it.getTimestamp("updatedAt")?.toDate()?.time ?: 0L, "") }
+
+        val stored = versions().associateBy { it.key }
+        // The copy that is furthest on wins when several places have the same match.
+        val best = mutableMapOf<String, Pair<Found, BackupSnapshot>>()
+        (team + live).forEach { found ->
+            val snap = found.doc.getString("payload")
+                ?.let { runCatching { BackupSerializer.fromJson(it) }.getOrNull() } ?: return@forEach
+            val m = snap.matches.firstOrNull() ?: return@forEach
+            if (snap.ballEvents.isEmpty()) return@forEach
+            val key = TeamHub.matchKey(m.createdAt, m.teamAName, m.teamBName)
+            val known = best[key]?.second?.let { progressOf(it) }
+                ?: stored[key]?.let { AllMatchesMerger.Progress(it.lastBallAt, it.completed) }
+            if (stored[key]?.deleted != true && (known == null || progressOf(snap).isAheadOf(known))) {
+                best[key] = found to snap
+            }
+        }
+        best.forEach { (key, value) ->
+            val (found, snap) = value
+            val mobile = found.publishedBy.takeIf { UserProfileStore.isValidMobile(it) }.orEmpty()
+            upload(
+                key, snap, COLLECTED + found.doc.id,
+                UserProfileStore.Profile(if (mobile.isBlank()) "" else memberName(mobile), mobile, ""),
+                phoneModel = "older app version",
+                updatedAt = found.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+            )
+        }
+        return best.size
+    }
+
+    private class Found(val doc: DocumentSnapshot, val updatedAt: Long, val publishedBy: String)
+
+    private fun progressOf(s: BackupSnapshot) =
+        AllMatchesMerger.Progress(lastBallAt(s), s.matches.firstOrNull()?.isCompleted == true)
 
     /** True when another phone has already uploaded a copy that is further on than [lastBall]. */
     suspend fun hasNewer(key: String, lastBall: Long, deviceId: String): Boolean {
