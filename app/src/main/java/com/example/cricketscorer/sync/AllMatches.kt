@@ -44,6 +44,19 @@ object AllMatches {
         all.copy(lineups = MatchPlayers.effective(all, picks(all)))
     }
 
+    /** An Admin just deleted this match: out of the numbers now, not after the next download. */
+    suspend fun forget(context: Context, key: String) {
+        loadFromDisk(context) // reads the older deleted ones first
+        deleted = deleted + key
+    }
+
+    /** One match by its key, from what is on this phone; null = not here. */
+    suspend fun onPhone(repository: CricketRepository, context: Context, key: String): BackupSnapshot? = withContext(Dispatchers.IO) {
+        loadFromDisk(context)[key] ?: key.substringBefore('_').toLongOrNull()
+            ?.let { at -> repository.getMatchesCreatedAt(at).firstOrNull { keyOf(it) == key } }
+            ?.let { repository.getSnapshotForMatch(it.matchId) }
+    }
+
     private suspend fun picks(all: BackupSnapshot): Map<Long, Lineup> {
         val saved = MatchPlayersHub.cached()
         return all.matches.mapNotNull { m -> saved[keyOf(m)]?.let { m.matchId to it } }.toMap()
@@ -118,11 +131,16 @@ object AllMatches {
         cloud?.let { return it }
         val folder = dir(context)
         deleted = File(folder, DELETED_FILE).takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }?.toSet().orEmpty()
-        val loaded = folder.listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull { file ->
-            runCatching { file.name.substringBefore('@') to BackupSerializer.fromJson(file.readText()) }
-                .onFailure { file.delete() } // half-written file: fetched again next time
-                .getOrNull()
-        }.toMap()
+        // Several at a time: with many matches this is what the first start waits for.
+        val loaded = coroutineScope {
+            folder.listFiles().orEmpty().filter { it.name.endsWith(".json") }.map { file ->
+                async(Dispatchers.Default) {
+                    runCatching { file.name.substringBefore('@') to BackupSerializer.fromJson(file.readText()) }
+                        .onFailure { file.delete() } // half-written file: fetched again next time
+                        .getOrNull()
+                }
+            }.awaitAll()
+        }.filterNotNull().toMap()
         cloud = loaded
         loaded
     }

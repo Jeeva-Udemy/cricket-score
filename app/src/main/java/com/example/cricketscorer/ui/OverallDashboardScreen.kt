@@ -60,7 +60,7 @@ fun OverallDashboardScreen(viewModel: OverallDashboardViewModel, onNavigateBack:
         cloudNote?.let { ErrorText(it, Modifier.padding(horizontal = PagePadding, vertical = 4.dp)) }
         if (days.isNotEmpty()) DaySelector(days, selectedDay, viewModel::selectDay)
         SegmentTabs(listOf("Teams", "Records", "Top 10"), tab, { tab = it })
-        SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }) { page ->
+        SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }, keepNeighbours = true) { page ->
             RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }) {
                 when {
                     loading -> LoadingRows(rowHeight = 120)
@@ -168,6 +168,9 @@ private fun DashboardPage(data: DashboardData, page: Int) {
                 }
                 item(key = "batters") { SectionCard("Most runs") { PlayerBarChart(data.topBatters, runs) } }
                 item(key = "bowlers") { SectionCard("Most wickets") { PlayerBarChart(data.topBowlers, wickets) } }
+                item(key = "sixes") { SectionCard("Most sixes") { PlayerBarChart(data.topSixes, MaterialTheme.cricket.six) } }
+                item(key = "fours") { SectionCard("Most fours") { PlayerBarChart(data.topFours, MaterialTheme.cricket.four) } }
+                item(key = "catches") { SectionCard("Most catches") { PlayerBarChart(data.topCatches, MaterialTheme.colorScheme.tertiary) } }
             }
         }
     }

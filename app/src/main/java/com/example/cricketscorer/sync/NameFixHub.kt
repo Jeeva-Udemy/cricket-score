@@ -1,6 +1,7 @@
 package com.example.cricketscorer.sync
 
 import com.example.cricketscorer.backup.BackupSerializer
+import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.data.TestMode
 import com.example.cricketscorer.stats.Lineup
@@ -26,7 +27,7 @@ object NameFixHub {
     private fun db() = FirebaseFirestore.getInstance()
     private fun squads() = db().collection("team_squads")
     private fun ref() = squads().document("name_fixes")
-    private val NOT_SQUADS = setOf("name_fixes", "player_merges", "match_players")
+    private val NOT_SQUADS = setOf("name_fixes", "player_merges", "match_players", "removed_players")
 
     data class Book(val version: Long, val fixes: List<NameFixer.Fix>)
 
@@ -81,7 +82,7 @@ object NameFixHub {
                 .mapNotNull { r -> match(t.get(r))?.let { r to it } }
 
             val now = System.currentTimeMillis()
-            fun changed(s: com.example.cricketscorer.data.BackupSnapshot?) =
+            fun changed(s: BackupSnapshot?) =
                 s?.let { old -> NameFixer.apply(old, fixes).takeIf { it != old } }?.let { BackupSerializer.toJson(it) }
             changed(archived)?.let {
                 t.update(archive, mapOf("payload" to it, "updatedAt" to FieldValue.serverTimestamp()))
@@ -102,11 +103,13 @@ object NameFixHub {
     }
 
     /** The saved teams every Admin / Manager phone has shared. */
-    suspend fun rewriteSquads(fixes: List<NameFixer.Fix>) {
+    suspend fun rewriteSquads(fixes: List<NameFixer.Fix>) = changeSquads { NameFixer.apply(it, fixes) }
+
+    suspend fun changeSquads(change: (BackupSnapshot) -> BackupSnapshot) {
         squads().get(Source.SERVER).await().documents.filter { it.id !in NOT_SQUADS }.forEach { doc ->
             db().runTransaction<Boolean> { t ->
                 val old = t.get(doc.reference).getString("payload")?.let { runCatching { BackupSerializer.fromJson(it) }.getOrNull() }
-                val new = old?.let { NameFixer.apply(it, fixes) }
+                val new = old?.let(change)
                 if (new != null && new != old) t.update(
                     doc.reference,
                     mapOf(

@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.stats.MatchCard
+import com.example.cricketscorer.stats.MatchCards
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.ui.theme.cricket
 import java.text.SimpleDateFormat
@@ -55,7 +57,7 @@ internal fun MatchSummaryCard(
     showKind: Boolean = true,
     extra: (@Composable () -> Unit)? = null
 ) {
-    val card by produceState(MatchCard(), match) { value = runCatching { load(match) }.getOrDefault(MatchCard()) }
+    val card by produceState(remember(match) { MatchCards.ready(match) } ?: MatchCard(), match) { value = runCatching { load(match) }.getOrDefault(MatchCard()) }
     WicktCard(onClick = onClick, onLongClick = onLongClick, selected = selected) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (selecting) Checkbox(checked = selected, onCheckedChange = null)

@@ -83,7 +83,7 @@ fun RankingsScreen(
                 OutlinedButton(onClick = onOpenProfiles, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Player profiles") }
             }
             SegmentTabs(listOf("Batters", "Bowlers", "All players"), tab, { tab = it })
-            SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }) { page ->
+            SwipeTabs(selected = tab, count = 3, onSelect = { tab = it }, keepNeighbours = true) { page ->
                 val list = when (page) { 0 -> batters; 1 -> bowlers; else -> everyone }
                 when {
                     loading -> LoadingRows(count = 8, rowHeight = 64)

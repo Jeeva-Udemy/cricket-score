@@ -170,6 +170,9 @@ interface CricketDao {
     @Query("SELECT * FROM players WHERE squadId = :squadId ORDER BY createdAt ASC")
     suspend fun getPlayersForSquad(squadId: Long): List<PlayerEntity>
 
+    @Query("SELECT * FROM players ORDER BY createdAt ASC")
+    fun observeAllPlayers(): Flow<List<PlayerEntity>>
+
     @Query("SELECT * FROM players")
     suspend fun getAllPlayers(): List<PlayerEntity>
 

@@ -177,7 +177,7 @@ fun MatchHistoryScreen(
                 }
             }
         }
-        if (isAdmin && !selecting) SwipeTabs(selected = adminTab, count = 2, onSelect = { adminTab = it }) { page ->
+        if (isAdmin && !selecting) SwipeTabs(selected = adminTab, count = 2, onSelect = { adminTab = it }, keepNeighbours = true) { page ->
             if (page == 0) allPhonesContent() else thisPhone()
         } else thisPhone()
     }
@@ -209,6 +209,8 @@ fun MatchHistoryScreen(
 }
 
 internal const val DELETE_TEST_TEXT = "It is removed from this phone and from the web page, with its photos. Real matches are not touched. This can't be undone."
+
+internal const val DELETE_MATCH_TEXT = "It is removed from this phone, the team's shared matches, the stats and the web page, for everyone. This can't be undone."
 
 private class DayGroup(val key: String, val matches: List<MatchEntity>)
 

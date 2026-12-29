@@ -3,6 +3,7 @@ package com.example.cricketscorer.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cricketscorer.data.CricketRepository
+import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.data.PlayerEntity
 import com.example.cricketscorer.data.SquadEntity
 import kotlinx.coroutines.Job
@@ -17,11 +18,11 @@ import kotlinx.coroutines.launch
  */
 class SquadViewModel(private val repository: CricketRepository) : ViewModel() {
 
-    private val _squads = MutableStateFlow<List<SquadEntity>>(emptyList())
+    private val _squads = MutableStateFlow(AppData.squads.value.orEmpty())
     val squads: StateFlow<List<SquadEntity>> = _squads.asStateFlow()
 
     // squadId -> players, kept for every squad the user has expanded this session
-    private val _playersBySquad = MutableStateFlow<Map<Long, List<PlayerEntity>>>(emptyMap())
+    private val _playersBySquad = MutableStateFlow(AppData.squadPlayers.value)
     val playersBySquad: StateFlow<Map<Long, List<PlayerEntity>>> = _playersBySquad.asStateFlow()
 
     private val playerObserveJobs = mutableMapOf<Long, Job>()

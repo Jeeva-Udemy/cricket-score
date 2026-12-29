@@ -1,6 +1,5 @@
 package com.example.cricketscorer.viewmodel
 
-import com.example.cricketscorer.sync.TestMatches
 import com.example.cricketscorer.data.isTest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
@@ -25,6 +24,8 @@ import com.example.cricketscorer.backup.ShareUtils
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.sync.AppData
+import com.example.cricketscorer.sync.MatchDeletion
 import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.example.cricketscorer.BuildConfig
@@ -94,7 +95,7 @@ class HomeViewModel(
     private val appContext: Context
 ) : ViewModel() {
 
-    private val _matches = MutableStateFlow<List<MatchEntity>>(emptyList())
+    private val _matches = MutableStateFlow(AppData.matches.value.orEmpty())
     val matches: StateFlow<List<MatchEntity>> = _matches.asStateFlow()
 
     private val _selectedMatchIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -185,6 +186,7 @@ class HomeViewModel(
         _refreshing.value = true
         viewModelScope.launch {
             val note = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force = true) }.getOrNull()
+            AppData.touch()
             checkForAppUpdate()
             refreshAdminRole()
             _teamSyncMessage.value = note ?: "Everything is up to date."
@@ -334,31 +336,10 @@ class HomeViewModel(
     private fun deleteMatchesAsAdmin(idsToDelete: List<Long>) {
         if (!_isAdmin.value || idsToDelete.isEmpty()) return
 
-        // Work out the team-cloud keys BEFORE the rows disappear.
-        // A test match was never published, so there is nothing to remove from the real lists.
-        val (tests, toDelete) = _matches.value.filter { it.matchId in idsToDelete }.partition { it.isTest }
-        val keys = toDelete.map { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
-
+        val chosen = _matches.value.filter { it.matchId in idsToDelete }
         viewModelScope.launch {
-            repository.deleteMatches(toDelete.map { it.matchId })
-            if (tests.isNotEmpty()) TestMatches.delete(appContext, repository, tests)
-            // Also drop any Live Match summary these (local) matches published.
-            val devId = com.example.cricketscorer.data.CloudDeviceIdStore.getDeviceId(appContext)
-            toDelete.forEach { m ->
-                // Only one-phone codes ("L<device>_<id>"): a shared match's code belongs to the
-                // room, which may already be playing its next match.
-                val code = m.liveCode?.takeIf { '_' in it }
-                    ?: com.example.cricketscorer.sync.CloudSync.localLiveCode(devId, m.matchId)
-                com.example.cricketscorer.sync.CloudSync.deleteLiveSummary(code)
-            }
-            // Remove the published copy too, otherwise the match stays on the Wickt web
-            // dashboard and comes back on other phones' next sync.
-            runCatching { keys.forEach { TeamHub.deleteMatch(it) } }
-            keys.forEach { key -> runCatching { com.example.cricketscorer.sync.MatchArchive.delete(key) } }
-            UserProfileStore.setPublishedFingerprints(
-                appContext,
-                UserProfileStore.publishedFingerprints(appContext) - keys.toSet()
-            )
+            val failed = chosen.count { runCatching { MatchDeletion.delete(appContext, repository, it) }.isFailure }
+            if (failed > 0) _teamSyncMessage.value = "Couldn't delete $failed ${if (failed == 1) "match" else "matches"}. Check your internet and try again."
             _selectedMatchIds.value = _selectedMatchIds.value - idsToDelete.toSet()
         }
     }

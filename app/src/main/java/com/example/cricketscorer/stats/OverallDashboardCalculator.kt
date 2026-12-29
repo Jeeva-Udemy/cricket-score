@@ -70,6 +70,9 @@ object OverallDashboardCalculator {
         val topOverall: List<TopPlayer>,
         val topBatters: List<TopPlayer>,
         val topBowlers: List<TopPlayer>,
+        val topSixes: List<TopPlayer> = emptyList(),
+        val topFours: List<TopPlayer> = emptyList(),
+        val topCatches: List<TopPlayer> = emptyList(),
         val bestBattingInWin: List<WinningBatting> = emptyList(),
         val bestBowlingInWin: List<WinningBowling> = emptyList()
     ) {
@@ -93,12 +96,14 @@ object OverallDashboardCalculator {
         innings: List<InningsEntity>,
         ballEvents: List<BallEventEntity>,
         merges: List<PlayerMergeEntity> = emptyList(),
-        lineups: Map<Long, Lineup> = emptyMap()
+        lineups: Map<Long, Lineup> = emptyMap(),
+        /** The players' numbers for the same matches, when they are known already. */
+        known: List<PlayerStatsCalculator.PlayerCareerStats>? = null
     ): DashboardData {
         if (matches.isEmpty()) return DashboardData.EMPTY
         val resolver = PlayerMergeResolver(merges)
         // Same numbers and same spelling of every name as Player Stats and Rankings.
-        val players = PlayerStatsCalculator.computePlayerStats(matches, innings, ballEvents, merges, superOvers = false, lineups = lineups)
+        val players = known ?: PlayerStatsCalculator.computePlayerStats(matches, innings, ballEvents, merges, superOvers = false, lineups = lineups)
         val playerByKey = players.associateBy { it.playerKey }
         val inningsByMatch = innings.groupBy { it.matchId }
         val ballsByInnings = ballEvents.groupBy { it.inningsId }
@@ -204,6 +209,9 @@ object OverallDashboardCalculator {
             topOverall = topPlayers { it.batting.runs + it.batting.fours + it.batting.sixes * 2 + it.bowling.wickets * 20 },
             topBatters = topPlayers { it.batting.runs },
             topBowlers = topPlayers { it.bowling.wickets },
+            topSixes = topPlayers { it.batting.sixes },
+            topFours = topPlayers { it.batting.fours },
+            topCatches = topPlayers { it.fielding.catches },
             bestBattingInWin = winBat
                 .sortedWith(compareByDescending<WinningBatting> { it.runs }.thenBy { it.balls }.thenByDescending { it.notOut })
                 .take(1),

@@ -6,11 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.cricketscorer.data.BackupDataScope
 import com.example.cricketscorer.data.CricketRepository
 import com.example.cricketscorer.data.TeamRole
+import com.example.cricketscorer.data.TestMode
+import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.sync.MatchArchive
+import com.example.cricketscorer.sync.MatchDeletion
 import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
-import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,16 +37,23 @@ class AdminMatchesViewModel(
         val refreshing: Boolean = false
     )
 
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(
+        // Ready since the app opened, for a phone already known to be an Admin's.
+        AppData.archive.value?.takeIf { TestMode.isAdmin(appContext) }?.let { UiState(loading = false, matches = it) } ?: UiState()
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
-    private var listener: ListenerRegistration? = null
+    private var following = false
 
     init {
+        if (TestMode.isAdmin(appContext)) start()
         viewModelScope.launch {
             if (TeamSyncManager(repository, appContext).effectiveRole() == TeamRole.ADMIN) {
                 start()
                 collect()
-            } else _state.value = UiState(loading = false, error = "Only an Admin can see matches from all phones.")
+            } else {
+                stop()
+                _state.value = UiState(loading = false, error = "Only an Admin can see matches from all phones.")
+            }
         }
     }
 
@@ -56,33 +66,38 @@ class AdminMatchesViewModel(
                 runCatching {
                     val manager = TeamSyncManager(repository, appContext)
                     runCatching { manager.archiveChanged() }
-                    if (manager.effectiveRole() == TeamRole.ADMIN) start()
+                    if (manager.effectiveRole() == TeamRole.ADMIN) { AppData.followArchive(again = true); start() }
                 }
             }
-            if (listener != null) collect()
+            if (following) collect()
             _state.value = _state.value.copy(refreshing = false)
         }
     }
 
     /** Matches of phones that still run an older app version; they appear in the list by themselves. */
     private suspend fun collect() {
-        _state.value = _state.value.copy(refreshing = true)
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(120_000L) { // the first time reads every match in the cloud
                 runCatching { TeamSyncManager(repository, appContext).collectFromCloud() }
             }
         }
-        _state.value = _state.value.copy(refreshing = false)
     }
 
+    private var followJob: Job? = null
+
     private fun start() {
-        listener?.remove()
-        listener = runCatching {
-            MatchArchive.listen(
-                onUpdate = { _state.value = _state.value.copy(loading = false, matches = it, error = null) },
-                onError = { _state.value = _state.value.copy(loading = false, error = describeCloudError(it)) }
-            )
-        }.getOrNull()
+        if (following) return
+        following = true
+        AppData.followArchive()
+        followJob = viewModelScope.launch {
+            launch { AppData.archive.collect { if (it != null) _state.value = _state.value.copy(loading = false, matches = it, error = null) } }
+            launch { AppData.archiveError.collect { if (it != null) _state.value = _state.value.copy(loading = false, error = describeCloudError(it)) } }
+        }
+    }
+
+    private fun stop() {
+        followJob?.cancel()
+        following = false
     }
 
     /** Copies [entries] into this phone's own Match History, Player Stats, Rankings and Dashboard. */
@@ -115,8 +130,13 @@ class AdminMatchesViewModel(
     fun delete(entry: MatchArchive.Entry) {
         viewModelScope.launch {
             runCatching {
-                MatchArchive.delete(entry.key)
-                TeamHub.deleteMatch(entry.key)
+                // With the match itself its live copy and this phone's own go too.
+                val match = runCatching { MatchArchive.fetch(entry.key) }.getOrNull()?.matches?.firstOrNull()
+                if (match != null) MatchDeletion.delete(appContext, repository, match)
+                else {
+                    MatchArchive.delete(entry.key)
+                    TeamHub.deleteMatch(entry.key)
+                }
             }.onSuccess { _state.value = _state.value.copy(message = "Match deleted.") }
                 .onFailure { _state.value = _state.value.copy(message = describeCloudError(it)) }
         }
@@ -124,10 +144,6 @@ class AdminMatchesViewModel(
 
     fun clearMessage() {
         _state.value = _state.value.copy(message = null)
-    }
-
-    override fun onCleared() {
-        listener?.remove()
     }
 }
 

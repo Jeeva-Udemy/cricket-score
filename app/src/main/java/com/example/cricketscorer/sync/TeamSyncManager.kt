@@ -14,8 +14,11 @@ import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.stats.MergeBook
 import com.example.cricketscorer.stats.NameFixer
+import com.example.cricketscorer.stats.PlayerDirectory
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerMergeResolver
+import com.example.cricketscorer.stats.RemovedPlayers
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -173,6 +176,7 @@ class TeamSyncManager(
         val result = pull(fullPull).copy(published = published)
         runCatching { syncMerges(role) }
         runCatching { applyNameFixes(always = result.downloaded > 0) }
+        runCatching { applyRemovals(always = result.downloaded > 0) }
         return result
     }
 
@@ -238,6 +242,50 @@ class TeamSyncManager(
             UserProfileStore.setAppliedNameFixes(context, book.version)
         }
     }
+
+    /** Takes players an Admin deleted out of this phone's saved teams. */
+    suspend fun applyRemovals(always: Boolean = false) {
+        val book = RemovedPlayersHub.read()
+        if (book.players.isEmpty() || (!always && UserProfileStore.appliedRemovals(context) == book.version)) return
+        nameLock.withLock {
+            val before = repository.getFullBackupSnapshot(BackupDataScope.SQUAD)
+            repository.applyNames(before, RemovedPlayers.apply(before, book.players, repository.getPlayerMerges()))
+            UserProfileStore.setAppliedRemovals(context, book.version)
+        }
+    }
+
+    /**
+     * Admin: deletes a player: profile, photo, and the place in every saved team, for everyone.
+     * Someone who was only ticked as playing is taken off those matches too. Scorecards stay as they
+     * are, so a player who batted, bowled or fielded in one is still listed with those numbers.
+     * Null = done, else what went wrong.
+     */
+    suspend fun deletePlayer(player: PlayerDirectory.Player): Throwable? = scope.async {
+        runCatching {
+            check(effectiveRole() == TeamRole.ADMIN) { "Only an Admin can do this." }
+            val merges = repository.getPlayerMerges()
+            val resolver = PlayerMergeResolver(merges)
+            val removed = RemovedPlayers.Entry(player.name, player.team, System.currentTimeMillis())
+            // First: this one needs internet, so without it nothing is half deleted.
+            withTimeoutOrNull(20_000L) { RemovedPlayersHub.add(removed) } ?: error("offline")
+            // Combined players can have a second profile that isn't shown.
+            (PlayerProfileHub.all().filter { resolver.resolve(it.name, it.team).key == player.key }.map { it.id } + listOfNotNull(player.profile?.id))
+                .distinct().forEach { PlayerProfileHub.delete(it) }
+            NameFixHub.changeSquads { RemovedPlayers.apply(it, listOf(removed), merges) }
+            if (!RemovedPlayers.inScorecards(player.stats)) {
+                MatchPlayersHub.refresh()
+                val matches = AllMatches.snapshot(repository, context).matches.associateBy { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+                MatchPlayersHub.cached().forEach { (key, old) ->
+                    val m = matches[key] ?: return@forEach
+                    val a = RemovedPlayers.fromLineup(old.teamA, m.teamAName, removed, merges)
+                    val b = RemovedPlayers.fromLineup(old.teamB, m.teamBName, removed, merges)
+                    if (a != old.teamA || b != old.teamB) MatchPlayersHub.save(key, a, b).await()
+                }
+            }
+            RecentPlayersStore.removeNames(context, listOf(player.name))
+            applyRemovals(always = true)
+        }.exceptionOrNull()
+    }.await()
 
     /** How many of the matches got the new names, and why it stopped, if it did. */
     data class NamesResult(val updated: Int, val left: Int, val error: Throwable? = null)

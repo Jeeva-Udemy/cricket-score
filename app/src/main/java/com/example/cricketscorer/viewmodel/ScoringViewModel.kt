@@ -1,6 +1,6 @@
 package com.example.cricketscorer.viewmodel
 
-import com.example.cricketscorer.sync.TestMatches
+import com.example.cricketscorer.sync.MatchDeletion
 import com.example.cricketscorer.data.TestMode
 import com.example.cricketscorer.data.isTest
 import android.content.Context
@@ -44,6 +44,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -813,19 +814,25 @@ class ScoringViewModel(
     fun canEditPlayers(): Boolean = _uiState.value.match?.isTest != true && (_uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
         UserProfileStore.cachedRole(appContext)?.canPublish == true)
 
-    /** Test matches can be deleted right from their own page, by an Admin. */
-    fun canDeleteTest(): Boolean = _uiState.value.match?.isTest == true && TestMode.isAdmin(appContext)
+    /** An Admin can delete any match right from its own page. */
+    fun canDelete(): Boolean = TestMode.isAdmin(appContext)
 
-    /** Call after leaving the page. Goes on in the background. */
-    fun deleteTestMatch() {
+    /** Goes on in the background; [onDone] says what went wrong, null = deleted. */
+    fun deleteMatch(onDone: (String?) -> Unit) {
         val match = _uiState.value.match ?: return
-        if (!canDeleteTest()) return
+        if (!canDelete()) return
         cloudListener?.remove()
         roomListener?.remove()
         observeJob?.cancel()
         cloudPushJob?.cancel()
         // After an upload that is under way, which would put the match back.
-        pushScope.launch { pushMutex.withLock { TestMatches.delete(appContext, repository, listOf(match)) } }
+        val job = pushScope.async { pushMutex.withLock { runCatching { MatchDeletion.delete(appContext, repository, match) }.exceptionOrNull() } }
+        viewModelScope.launch {
+            val problem = job.await()
+            // Still there: follow it again.
+            if (problem != null) { observedCode = null; loadMatch(match.matchId, 0L) }
+            onDone(problem?.let { describeCloudError(it) })
+        }
     }
 
     // ---- Rooms ----

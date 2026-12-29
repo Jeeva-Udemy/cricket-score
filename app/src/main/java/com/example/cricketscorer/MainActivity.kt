@@ -51,6 +51,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.sync.AllMatches
+import com.example.cricketscorer.sync.AppData
+import com.example.cricketscorer.sync.MatchDeletion
 import com.example.cricketscorer.sync.ScoringTakeover
 import com.example.cricketscorer.ui.AccountScreen
 import com.example.cricketscorer.ui.AllPhonesMatches
@@ -147,6 +149,9 @@ fun CricketNavHost(
         LoginScreen(viewModel = loginViewModel, onLoggedIn = { loggedIn = true })
         return
     }
+
+    // Everything the tabs show is made ready now, not when a tab is opened.
+    LaunchedEffect(Unit) { AppData.start(appContext.repository, appContext) }
 
     val navController = rememberNavController()
 
@@ -281,6 +286,8 @@ fun CricketNavHost(
                 matchKey = backStackEntry.arguments?.getString("key").orEmpty(),
                 playerMerges = { appContext.repository.getPlayerMerges() },
                 suggestion = { match -> AllMatches.suggestion(appContext.repository, appContext, match) },
+                onPhone = { key -> AllMatches.onPhone(appContext.repository, appContext, key) },
+                onDelete = { match -> MatchDeletion.delete(appContext, appContext.repository, match) },
                 onNavigateBack = ::goBack
             )
         }
@@ -367,7 +374,8 @@ fun CricketNavHost(
                 onTakeOver = { code -> takeover.takeOver(code) },
                 onOpenScoring = { matchId ->
                     navController.navigate("scoring/$matchId/0") { popUpTo("home") }
-                }
+                },
+                onDelete = if (TestMode.isAdmin(appContext)) ({ match -> MatchDeletion.delete(appContext, appContext.repository, match) }) else null
             )
         }
 

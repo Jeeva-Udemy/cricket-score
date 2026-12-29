@@ -158,7 +158,7 @@ fun HomeScreen(
                 if (recent.isEmpty()) item(key = "noRecent") { QuietText("Finished matches show here.") }
                 items(recent, key = { "recent_${it.matchId}" }) { m ->
                     MatchSummaryCard(m, viewModel::matchCard, onClick = { onOpenMatch(m.matchId) }, info = dateOf(m.createdAt),
-                        menu = if (isAdmin && m.isTest) listOf(MenuAction("Delete test match", danger = true) { toDelete = m }) else emptyList())
+                        menu = if (isAdmin) listOf(MenuAction(if (m.isTest) "Delete test match" else "Delete match", danger = true) { toDelete = m }) else emptyList())
                 }
             }
         }
@@ -166,7 +166,7 @@ fun HomeScreen(
 
     toDelete?.let { m ->
         ConfirmDialog(
-            "Delete test match?", DELETE_TEST_TEXT, confirm = "Delete", danger = true, onDismiss = { toDelete = null },
+            if (m.isTest) "Delete test match?" else "Delete match?", if (m.isTest) DELETE_TEST_TEXT else DELETE_MATCH_TEXT, confirm = "Delete", danger = true, onDismiss = { toDelete = null },
             onConfirm = { viewModel.deleteMatch(m.matchId); toDelete = null }
         )
     }

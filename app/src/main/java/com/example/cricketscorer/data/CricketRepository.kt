@@ -129,6 +129,7 @@ class CricketRepository(private val dao: CricketDao) {
         dao.insertPlayer(if (player.playerId == 0L) player.copy(playerId = UniqueId.next()) else player)
     suspend fun updatePlayer(player: PlayerEntity) = dao.updatePlayer(player)
     suspend fun deletePlayer(playerId: Long) = dao.deletePlayer(playerId)
+    fun observeAllPlayers(): Flow<List<PlayerEntity>> = dao.observeAllPlayers()
     fun observePlayersForSquad(squadId: Long): Flow<List<PlayerEntity>> = dao.observePlayersForSquad(squadId)
     suspend fun getPlayersForSquad(squadId: Long): List<PlayerEntity> = dao.getPlayersForSquad(squadId)
 

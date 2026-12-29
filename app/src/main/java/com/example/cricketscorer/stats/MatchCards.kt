@@ -27,9 +27,15 @@ object MatchCards {
 
     private val cache = ConcurrentHashMap<Key, MatchCard>()
 
+    @Volatile private var lastMerges: Int? = null
+
+    /** The card of a finished match when it is ready already; no waiting. */
+    fun ready(match: MatchEntity): MatchCard? = lastMerges?.let { cache[Key(match, it)] }
+
     suspend fun load(repository: CricketRepository, match: MatchEntity): MatchCard {
         val merges = repository.getPlayerMerges()
         val key = Key(match, merges.hashCode())
+        lastMerges = key.merges
         if (match.isCompleted) cache[key]?.let { return it }
         val snapshot = repository.getSnapshotForMatch(match.matchId)
         return withContext(Dispatchers.Default) {

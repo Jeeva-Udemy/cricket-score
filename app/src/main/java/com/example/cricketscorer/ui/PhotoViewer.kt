@@ -57,6 +57,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.cricketscorer.backup.PhotoUtils
 import com.example.cricketscorer.data.PlayerProfile
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.sync.PlayerProfileHub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -212,7 +213,8 @@ internal fun ProfilePhotoDialog(profile: PlayerProfile, onDismiss: () -> Unit) {
 internal fun rememberMyProfile(): PlayerProfile? {
     val context = LocalContext.current
     val me = remember { UserProfileStore.get(context) }
-    var mine by remember { mutableStateOf<PlayerProfile?>(null) }
+    // Known since the app opened, so the picture doesn't appear a moment late.
+    var mine by remember { mutableStateOf(AppData.profiles.value?.let { PlayerProfileHub.mineOf(it, me.mobile, me.name) }) }
     DisposableEffect(me) {
         val listener = runCatching { PlayerProfileHub.listenMine(me.mobile, me.name) { mine = it } }.getOrNull()
         onDispose { listener?.remove() }

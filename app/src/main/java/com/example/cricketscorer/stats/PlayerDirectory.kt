@@ -21,12 +21,16 @@ object PlayerDirectory {
     fun keyOf(snapshot: BackupSnapshot?, name: String, team: String): String =
         PlayerMergeResolver(snapshot?.playerMerges.orEmpty()).resolve(name, team).key
 
-    fun build(snapshot: BackupSnapshot, profiles: List<PlayerProfile>): List<Player> {
+    fun build(
+        snapshot: BackupSnapshot, profiles: List<PlayerProfile>,
+        /** The numbers of [snapshot], when they are known already. */
+        known: List<PlayerStatsCalculator.PlayerCareerStats>? = null
+    ): List<Player> {
         val resolver = PlayerMergeResolver(snapshot.playerMerges)
-        val stats = PlayerStatsCalculator.computePlayerStats(
+        val stats = (known ?: PlayerStatsCalculator.computePlayerStats(
             snapshot.matches, snapshot.innings, snapshot.ballEvents, snapshot.playerMerges, superOvers = false,
             lineups = snapshot.lineups
-        ).filterNot { isPlaceholder(it.playerName) }.associateBy { it.playerKey }
+        )).filterNot { isPlaceholder(it.playerName) }.associateBy { it.playerKey }
 
         val players = linkedMapOf<String, Player>()
         stats.forEach { (key, s) -> players[key] = Player(key, s.playerName, s.team, null, s) }

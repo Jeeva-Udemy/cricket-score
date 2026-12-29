@@ -142,6 +142,10 @@ object UserProfileStore {
     fun appliedNameFixes(c: Context): Long = prefs(c).getLong("applied_name_fixes", 0L)
     fun setAppliedNameFixes(c: Context, version: Long) = prefs(c).edit().putLong("applied_name_fixes", version).apply()
 
+    /** Same for the players an Admin deleted (see sync/RemovedPlayersHub). */
+    fun appliedRemovals(c: Context): Long = prefs(c).getLong("applied_removals", 0L)
+    fun setAppliedRemovals(c: Context, version: Long) = prefs(c).edit().putLong("applied_removals", version).apply()
+
     /** Admin: match keys whose cloud copies still have to get the corrected names. */
     fun pendingNameFixes(c: Context): Set<String> = prefs(c).getStringSet("pending_name_fixes", emptySet())?.toSet() ?: emptySet()
     fun setPendingNameFixes(c: Context, keys: Set<String>) = prefs(c).edit().putStringSet("pending_name_fixes", keys).apply()

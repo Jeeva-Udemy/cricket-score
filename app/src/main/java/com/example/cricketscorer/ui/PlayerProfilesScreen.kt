@@ -65,6 +65,7 @@ import com.example.cricketscorer.data.PlayerProfile
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.stats.PlayerDirectory
 import com.example.cricketscorer.stats.PlayerMatchLog
+import com.example.cricketscorer.stats.RemovedPlayers
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.viewmodel.PlayerProfilesViewModel
 import kotlinx.coroutines.Dispatchers
@@ -140,7 +141,7 @@ fun PlayerProfilesScreen(
                     if (editing == null && open != null) MoreMenu(buildList {
                         if (open.profile != null && state.canEdit(open)) add(MenuAction("Edit profile") { viewModel.startEdit(open) })
                         if (state.canManage) add(MenuAction("Same person as another player") { choosingSame = true })
-                        if (open.profile != null && state.canDelete) add(MenuAction("Delete profile", danger = true) { confirmDelete = true })
+                        if (state.canDelete && !state.deleting) add(MenuAction("Delete player", danger = true) { confirmDelete = true })
                     })
                 }
             )
@@ -175,7 +176,9 @@ fun PlayerProfilesScreen(
                     matchLog = state.matchLog,
                     refreshing = state.refreshing,
                     onRefresh = { viewModel.refresh() },
-                    onAddDetails = { viewModel.startEdit(open) }
+                    onAddDetails = { viewModel.startEdit(open) },
+                    deleting = state.deleting,
+                    onDelete = if (state.canDelete) ({ confirmDelete = true }) else null
                 )
                 else -> PlayerList(
                     state = state,
@@ -217,10 +220,14 @@ fun PlayerProfilesScreen(
             confirm = "Combine", onDismiss = { combineWith = null }, onConfirm = { combineWith = null; viewModel.combineOpenWith(other) }
         )
     }
-    if (confirmDelete && open?.profile != null) ConfirmDialog(
-        "Delete ${open.name}'s profile?", "The photo and details are deleted for everyone. Matches and stats stay. This can't be undone.",
+    if (confirmDelete && open != null) ConfirmDialog(
+        "Delete ${open.name}?",
+        "The photo, details and place in the saved teams are deleted for everyone. This can't be undone." +
+            if (RemovedPlayers.inScorecards(open.stats))
+                " ${open.name} is in scorecards, so the name and those numbers stay listed. If it is a wrong name, use \"Same person as another player\" instead."
+            else "",
         confirm = "Delete", danger = true, onDismiss = { confirmDelete = false },
-        onConfirm = { confirmDelete = false; viewModel.deleteOpenProfile() }
+        onConfirm = { confirmDelete = false; viewModel.deleteOpenPlayer() }
     )
 }
 
@@ -331,7 +338,10 @@ private fun PlayerPage(
     matchLog: List<PlayerMatchLog.Entry>,
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    onAddDetails: () -> Unit
+    onAddDetails: () -> Unit,
+    deleting: Boolean,
+    /** Null = not an Admin. */
+    onDelete: (() -> Unit)?
 ) {
     val profile = player.profile
     RefreshBox(refreshing = refreshing, onRefresh = onRefresh) { Column(
@@ -410,6 +420,9 @@ private fun PlayerPage(
         } else {
             CareerStats(stats)
             if (matchLog.isNotEmpty()) MatchByMatch(matchLog)
+        }
+        if (onDelete != null) TextButton(onClick = onDelete, enabled = !deleting, modifier = Modifier.fillMaxWidth()) {
+            Text(if (deleting) "Deleting…" else "Delete player", color = MaterialTheme.colorScheme.error)
         }
     } }
 }

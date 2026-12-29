@@ -53,8 +53,11 @@ fun LiveMatchDetailScreen(
     onNavigateBack: () -> Unit,
     /** Makes this phone the scorer and returns the local match id — see ScoringTakeover. */
     onTakeOver: suspend (code: String) -> Long,
-    onOpenScoring: (matchId: Long) -> Unit
+    onOpenScoring: (matchId: Long) -> Unit,
+    /** Null = not an Admin. */
+    onDelete: (suspend (MatchEntity) -> Unit)? = null
 ) {
+    var askDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     var askTakeover by remember { mutableStateOf(false) }
@@ -87,7 +90,10 @@ fun LiveMatchDetailScreen(
             },
             actions = {
                 // For emergencies: the scoring phone's battery died mid-match.
-                if (match != null && !match.isCompleted && !takingOver) MoreMenu(listOf(MenuAction("Score from this phone") { askTakeover = true }))
+                if (match != null && !takingOver) MoreMenu(buildList {
+                    if (!match.isCompleted) add(MenuAction("Score from this phone") { askTakeover = true })
+                    if (onDelete != null) add(MenuAction("Delete match", danger = true) { askDelete = true })
+                })
             }
         )
         when {
@@ -109,6 +115,7 @@ fun LiveMatchDetailScreen(
     }
     CelebrationOverlay(celebration) }
 
+    if (askDelete && match != null && onDelete != null) DeleteMatchDialog(match, onDelete, onDismiss = { askDelete = false }, onDeleted = onNavigateBack)
     if (askTakeover) {
         val inn = snapshot?.innings?.filter { it.matchId == match?.matchId }?.maxByOrNull { it.inningsNumber }
         TakeoverDialog(
@@ -147,20 +154,47 @@ internal fun TakeoverDialog(score: String? = null, onDismiss: () -> Unit, onConf
     )
 }
 
+/** "Delete match" of an Admin, on the read-only pages. */
+@Composable
+private fun DeleteMatchDialog(match: MatchEntity, onDelete: suspend (MatchEntity) -> Unit, onDismiss: () -> Unit, onDeleted: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    ConfirmDialog(
+        if (deleting) "Deleting…" else "Delete match?",
+        problem ?: ((if (match.isTest) DELETE_TEST_TEXT else DELETE_MATCH_TEXT) +
+            if (match.isCompleted) "" else " If another phone is still scoring it, stop there first."),
+        confirm = "Delete", danger = true, onDismiss = { if (!deleting) onDismiss() },
+        onConfirm = {
+            if (!deleting) {
+                deleting = true
+                scope.launch {
+                    runCatching { onDelete(match) }.onSuccess { onDeleted() }.onFailure { problem = describeCloudError(it); deleting = false }
+                }
+            }
+        }
+    )
+}
+
 /** Admin: one match from the "All phones" history, opened read-only. */
 @Composable
 fun ArchivedMatchScreen(
     matchKey: String,
     playerMerges: suspend () -> List<PlayerMergeEntity>,
     suggestion: suspend (MatchEntity) -> MatchPlayers.Suggestion,
+    /** The match as it is on this phone: shown at once, while the newest is fetched. */
+    onPhone: suspend (key: String) -> BackupSnapshot?,
+    onDelete: suspend (MatchEntity) -> Unit,
     onNavigateBack: () -> Unit
 ) {
+    var askDelete by remember { mutableStateOf(false) }
     var showPlayers by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf<BackupSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loads by remember { mutableStateOf(1) } // +1 = load again
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(matchKey, loads) {
+        if (snapshot == null) snapshot = runCatching { onPhone(matchKey) }.getOrNull()
         runCatching { MatchArchive.fetch(matchKey) }
             .onSuccess { if (it != null) snapshot = it else error = "This match is no longer available." }
             .onFailure { error = describeCloudError(it) }
@@ -171,8 +205,9 @@ fun ArchivedMatchScreen(
         ScreenBar(
             if (match != null) "${match.teamAName} vs ${match.teamBName}" else "Match", onBack = onNavigateBack,
             subtitle = match?.let { dateOf(it.createdAt) },
-            actions = { if (match != null) MoreMenu(listOf(MenuAction("Who played") { showPlayers = true })) }
+            actions = { if (match != null) MoreMenu(listOf(MenuAction("Who played") { showPlayers = true }, MenuAction("Delete match", danger = true) { askDelete = true })) }
         )
+        if (askDelete && match != null) DeleteMatchDialog(match, onDelete, onDismiss = { askDelete = false }, onDeleted = onNavigateBack)
         val loaded = snapshot
         if (showPlayers && loaded != null) MatchPlayersDialog(
             load = { loaded.copy(playerMerges = playerMerges()) },

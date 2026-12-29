@@ -136,6 +136,15 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Tabs open at once** - `sync/AppData.kt` works out everything the pages show as soon as the app opens
+  (first from the phone, then what is new online) and keeps it up to date. Pages read from it instead of
+  loading when tapped; the turning circle only shows after pulling down.
+- **Tab button changes together with the page** while swiping (`SwipeTabs`).
+- **Top 10: most sixes, fours and catches**, in the app and on the web page.
+- **Admin can delete any player and any match** - "Delete player" on every player's page, with or without a
+  profile (`TeamSyncManager.deletePlayer`; the shared list is `team_squads/removed_players`). Scorecards are not
+  changed, so a player who is in one stays listed. "Delete match" is also on Home, in the match itself, in
+  Live matches and in All phones (`sync/MatchDeletion.kt`).
 - **Update names in all matches** (Admin; menu of Stats and of Player profiles) - combining players only adds
   their stats up. This also writes the chosen name into every saved match, team and profile, on all
   phones and in Firestore. The corrections are the shared list `team_squads/name_fixes`

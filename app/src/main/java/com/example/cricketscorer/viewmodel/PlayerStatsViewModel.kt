@@ -8,16 +8,16 @@ import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.stats.DuplicateNameSuggester
-import com.example.cricketscorer.sync.AllMatches
+import com.example.cricketscorer.data.TestMode
+import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.sync.TeamSyncManager
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerStatsCalculator
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Backs both Player Stats and Rankings — same underlying per-player career aggregate (req:
@@ -36,10 +36,10 @@ class PlayerStatsViewModel(
     private val appContext: Context
 ) : ViewModel() {
 
-    private val _players = MutableStateFlow<List<PlayerStatsCalculator.PlayerCareerStats>>(emptyList())
+    private val _players = MutableStateFlow(AppData.stats.value?.players.orEmpty())
     val players: StateFlow<List<PlayerStatsCalculator.PlayerCareerStats>> = _players.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(true)
+    private val _isLoading = MutableStateFlow(AppData.stats.value == null)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _merges = MutableStateFlow<List<PlayerMergeEntity>>(emptyList())
@@ -59,11 +59,11 @@ class PlayerStatsViewModel(
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
 
     /** Merge and Revert are only for Admin and Manager (Share Data roles). */
-    private val _canMerge = MutableStateFlow(false)
+    private val _canMerge = MutableStateFlow(TestMode.isAdmin(appContext) || UserProfileStore.cachedRole(appContext)?.canPublish == true)
     val canMerge: StateFlow<Boolean> = _canMerge.asStateFlow()
 
     /** "Update names in all matches" is for the Admin alone. */
-    private val _isAdmin = MutableStateFlow(false)
+    private val _isAdmin = MutableStateFlow(TestMode.isAdmin(appContext))
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
 
@@ -77,10 +77,11 @@ class PlayerStatsViewModel(
     /** Pull down to refresh; also run quietly ([force] = false) when the screen opens. */
     fun refresh(force: Boolean = true) {
         if (_refreshing.value) return
-        _refreshing.value = true
+        // The turning circle is only for someone who pulled down; a quiet check stays quiet.
+        _refreshing.value = force
+        if (!force) AppData.touch()
         viewModelScope.launch {
-            _cloudNote.value = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force) }.getOrNull()
-            recompute(_merges.value)
+            _cloudNote.value = AppData.update(force)
             _refreshing.value = false
         }
     }
@@ -95,17 +96,13 @@ class PlayerStatsViewModel(
         viewModelScope.launch {
             repository.observePlayerMerges().collect { merges ->
                 _merges.value = merges
-                recompute(merges)
             }
         }
+        viewModelScope.launch { AppData.stats.collect { if (it != null) show(it.players) } }
     }
 
-    private suspend fun recompute(merges: List<PlayerMergeEntity>) {
-        // Every match from every phone, not only the ones in this phone's database.
-        val snapshot = AllMatches.snapshot(repository, appContext)
-        _players.value = withContext(Dispatchers.Default) {
-            PlayerStatsCalculator.computePlayerStats(snapshot.matches, snapshot.innings, snapshot.ballEvents, merges, superOvers = false, lineups = snapshot.lineups)
-        }
+    private fun show(players: List<PlayerStatsCalculator.PlayerCareerStats>) {
+        _players.value = players
         val validKeys = _players.value.map { it.playerKey }.toSet()
         _selectedKeys.value = _selectedKeys.value.filter { it in validKeys }.toSet()
         _isLoading.value = false

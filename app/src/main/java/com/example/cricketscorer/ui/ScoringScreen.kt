@@ -57,7 +57,7 @@ import com.example.cricketscorer.viewmodel.ScoringViewModel
 /** The popup that is open on the scoring screen. Saved by name, so turning the phone keeps it. */
 internal enum class ScoringPopup {
     NONE, PLAYERS, WICKET, WIDE, NO_BALL, BYE, OVERTHROW, PENALTY, MORE, EDIT_BATTERS, BOWLER,
-    COMPLETE_INNINGS, SET_TARGET, SUPER_OVER, QR, EXIT_ROOM, TAKE_OVER, DELETE_TEST
+    COMPLETE_INNINGS, SET_TARGET, SUPER_OVER, QR, EXIT_ROOM, TAKE_OVER, DELETE
 }
 
 @Composable
@@ -133,7 +133,7 @@ fun ScoringScreen(
                 MoreMenu(buildList {
                     add(MenuAction("Match summary") { onOpenDashboard(match.matchId) })
                     if (viewModel.canEditPlayers()) add(MenuAction("Who's playing") { popup = ScoringPopup.PLAYERS })
-                    if (viewModel.canDeleteTest()) add(MenuAction("Delete test match", danger = true) { popup = ScoringPopup.DELETE_TEST })
+                    if (viewModel.canDelete()) add(MenuAction(if (match.isTest) "Delete test match" else "Delete match", danger = true) { popup = ScoringPopup.DELETE })
                     if (viewModel.isActiveRoomMatch(match.shareCode))
                         add(MenuAction("Exit shared match", danger = true) { popup = ScoringPopup.EXIT_ROOM })
                 })
@@ -218,9 +218,16 @@ fun ScoringScreen(
             confirm = "Exit", danger = true, onDismiss = ::close,
             onConfirm = { viewModel.exitRoom(); close(); onNavigateBack() }
         )
-        ScoringPopup.DELETE_TEST -> ConfirmDialog(
-            title = "Delete test match?", text = DELETE_TEST_TEXT, confirm = "Delete", danger = true, onDismiss = ::close,
-            onConfirm = { close(); viewModel.deleteTestMatch(); onNavigateBack() }
+        ScoringPopup.DELETE -> ConfirmDialog(
+            title = if (match.isTest) "Delete test match?" else "Delete match?", text = if (match.isTest) DELETE_TEST_TEXT else DELETE_MATCH_TEXT,
+            confirm = "Delete", danger = true, onDismiss = ::close,
+            onConfirm = {
+                close()
+                viewModel.deleteMatch { problem ->
+                    if (problem == null) onNavigateBack()
+                    else android.widget.Toast.makeText(view.context, problem, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
         )
         ScoringPopup.TAKE_OVER -> TakeoverDialog(
             score = "${innings.battingTeam} ${innings.totalRuns}/${innings.wickets} (${state.oversDisplay})",

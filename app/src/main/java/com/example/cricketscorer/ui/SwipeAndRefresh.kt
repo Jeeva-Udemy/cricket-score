@@ -46,7 +46,8 @@ fun RefreshBox(
 
 /**
  * Tab pages that can be swiped left / right. The tab row above stays in charge of [selected]:
- * tapping a tab slides to it, and swiping reports the new page through [onSelect].
+ * tapping a tab slides to it, and swiping reports the new page through [onSelect] as soon as it is
+ * clear where the swipe goes, so the tab changes colour together with the page.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -55,17 +56,20 @@ fun SwipeTabs(
     count: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Draws the pages beside this one beforehand: smoother, for pages that only show ready data. */
+    keepNeighbours: Boolean = false,
     page: @Composable (Int) -> Unit
 ) {
     val pager = rememberPagerState(initialPage = selected) { count }
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
     LaunchedEffect(selected) {
-        if (pager.currentPage != selected) pager.animateScrollToPage(selected)
+        // During a swipe the pager is on its way already; only a tapped tab needs a push.
+        if (pager.targetPage != selected) pager.animateScrollToPage(selected)
     }
     LaunchedEffect(pager) {
-        // settledPage: only once the swipe has finished, never the pages passed on the way.
-        snapshotFlow { pager.settledPage }.collect { if (it != currentSelected) currentOnSelect(it) }
+        // targetPage, not settledPage: that one only changes when the page has stopped moving.
+        snapshotFlow { pager.targetPage }.collect { if (it != currentSelected) currentOnSelect(it) }
     }
-    HorizontalPager(state = pager, modifier = modifier.fillMaxSize()) { page(it) }
+    HorizontalPager(state = pager, modifier = modifier.fillMaxSize(), beyondBoundsPageCount = if (keepNeighbours) 1 else 0) { page(it) }
 }

@@ -17,10 +17,11 @@ import com.example.cricketscorer.stats.NameFixer
 import com.example.cricketscorer.stats.PlayerDirectory
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerMatchLog
-import com.example.cricketscorer.sync.AllMatches
+import com.example.cricketscorer.stats.RemovedPlayers
+import com.example.cricketscorer.data.TestMode
+import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.sync.PlayerProfileHub
 import com.example.cricketscorer.sync.TeamSyncManager
-import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,7 +58,8 @@ class PlayerProfilesViewModel(
         /** The open player's matches, newest first. */
         val matchLog: List<PlayerMatchLog.Entry> = emptyList(),
         /** The new name belongs to this other player already: ask whether they are one person. */
-        val sameAs: PlayerDirectory.Player? = null
+        val sameAs: PlayerDirectory.Player? = null,
+        val deleting: Boolean = false
     ) {
         val open: PlayerDirectory.Player? get() = players.firstOrNull { it.key == openKey }
         val canManage: Boolean get() = role == TeamRole.ADMIN || role == TeamRole.MANAGER
@@ -73,13 +75,19 @@ class PlayerProfilesViewModel(
         }
     }
 
-    private val _state = MutableStateFlow(UiState(myMobile = UserProfileStore.get(appContext).mobile))
+    private val _state = MutableStateFlow(
+        UiState(
+            // Ready since the app opened; only the very first time there is something to wait for.
+            loading = AppData.directory.value == null, players = AppData.directory.value.orEmpty(),
+            role = if (TestMode.isAdmin(appContext)) TeamRole.ADMIN else UserProfileStore.cachedRole(appContext),
+            myMobile = UserProfileStore.get(appContext).mobile
+        )
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private var profiles: List<PlayerProfile> = emptyList()
-    private var local: BackupSnapshot? = null
+    private val profiles: List<PlayerProfile> get() = AppData.profiles.value.orEmpty()
+    private val local: BackupSnapshot? get() = AppData.stats.value?.snapshot
     private var pendingOpen: Pair<String, String>? = null
-    private var listener: ListenerRegistration? = null
     private val manager = TeamSyncManager(repository, appContext)
 
     /** Whose page the form was opened from. A new name or team in the form renames this player. */
@@ -90,32 +98,21 @@ class PlayerProfilesViewModel(
             _state.value = _state.value.copy(role = TeamSyncManager(repository, appContext).effectiveRole())
         }
         viewModelScope.launch {
-            repository.observePlayerMerges().collect {
-                local = AllMatches.snapshot(repository, appContext)
-                rebuild()
-            }
+            AppData.directory.collect { if (it != null) show(it) }
+        }
+        viewModelScope.launch {
+            AppData.profilesError.collect { e -> _state.value = _state.value.copy(cloudError = e?.let { describeCloudError(it) }) }
         }
         refresh(force = false)
-        listener = runCatching {
-            PlayerProfileHub.listen(
-                onUpdate = {
-                    profiles = it
-                    _state.value = _state.value.copy(cloudError = null)
-                    viewModelScope.launch { rebuild() }
-                },
-                onError = { _state.value = _state.value.copy(cloudError = describeCloudError(it)) }
-            )
-        }.getOrNull()
     }
 
     /** Pull down to refresh; also run quietly when the page opens. */
     fun refresh(force: Boolean = true) {
         if (_state.value.refreshing) return
-        _state.value = _state.value.copy(refreshing = true)
+        _state.value = _state.value.copy(refreshing = force)
+        if (!force) AppData.touch()
         viewModelScope.launch {
-            val note = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force) }.getOrNull()
-            local = AllMatches.snapshot(repository, appContext)
-            rebuild()
+            val note = AppData.update(force)
             _state.value = _state.value.copy(
                 refreshing = false,
                 message = if (force && note != null) note else _state.value.message
@@ -129,10 +126,7 @@ class PlayerProfilesViewModel(
         if (_state.value.openKey == key) _state.value = _state.value.copy(matchLog = log)
     }
 
-    private suspend fun rebuild() {
-        val snapshot = local ?: return
-        val current = profiles
-        val players = withContext(Dispatchers.Default) { PlayerDirectory.build(snapshot, current) }
+    private suspend fun show(players: List<PlayerDirectory.Player>) {
         _state.value = _state.value.copy(loading = false, players = players)
         pendingOpen?.let { (name, team) -> openByName(name, team) }
         _state.value.openKey?.let { loadMatchLog(it) }
@@ -297,24 +291,30 @@ class PlayerProfilesViewModel(
         }
     }
 
-    /** Admin only. Removes the photo and details; matches and stats stay. */
-    fun deleteOpenProfile() {
-        val profile = _state.value.open?.profile ?: return
-        if (!_state.value.canDelete) return
+    /** Admin only, with or without a profile. See [TeamSyncManager.deletePlayer]. */
+    fun deleteOpenPlayer() {
+        val player = _state.value.open ?: return
+        if (!_state.value.canDelete || _state.value.deleting) return
+        _state.value = _state.value.copy(deleting = true)
         viewModelScope.launch {
-            val result = withTimeoutOrNull(20_000L) { runCatching { PlayerProfileHub.delete(profile.id) } }
+            val problem = manager.deletePlayer(player)
+            val stays = RemovedPlayers.inScorecards(player.stats)
+            if (problem == null) {
+                AppData.recalculate()
+                if (!stays) close()
+            }
             _state.value = _state.value.copy(
-                openPhoto = null,
-                message = if (result?.isFailure == true) describeCloudError(result.exceptionOrNull()!!) else "Profile deleted."
+                deleting = false, openPhoto = if (problem == null) null else _state.value.openPhoto,
+                message = when {
+                    problem != null -> describeCloudError(problem)
+                    stays -> "Profile deleted. ${player.name} is still listed because of the scorecards."
+                    else -> "${player.name} is deleted."
+                }
             )
         }
     }
 
     fun clearMessage() {
         _state.value = _state.value.copy(message = null)
-    }
-
-    override fun onCleared() {
-        listener?.remove()
     }
 }
