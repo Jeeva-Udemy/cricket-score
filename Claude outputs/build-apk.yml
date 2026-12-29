@@ -1,8 +1,9 @@
 name: Build APK
 
 # Runs on every push to main or test, and by hand from the Actions tab ("Run workflow").
-# Only main reaches people: the web page download and the testers. A build of any other branch
-# is just a file under the run's "Artifacts", to try on your own phone first.
+# Only main goes to the testers. Every branch has its newest build as a GitHub release; the web page
+# offers main unless the Admin chooses another branch there ("Get the app"). To build a branch other
+# than main and test: Actions > Build APK > Run workflow > choose the branch.
 #
 # If the FIREBASE_APP_ID and FIREBASE_SERVICE_ACCOUNT secrets are set (see README →
 # "Automatic app updates"), every build of main is also sent to Firebase App Distribution: everyone
@@ -65,6 +66,27 @@ jobs:
             gh release upload "$TAG" Wickt.apk --clobber
           else
             gh release create "$TAG" Wickt.apk --target "$GITHUB_SHA" --title "Wickt $TAG" --notes "${NOTES:-New build}" --latest
+          fi
+
+      # Any other branch: one release "build-<branch>", replaced by every build. A pre-release is never
+      # the "latest" one, so the page keeps offering main until the Admin chooses this branch.
+      # The page and the app read the version and the branch from the title: keep its form.
+      - name: Publish APK of another branch
+        if: github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Wickt.apk
+          TAG="build-$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9._-' '-')"
+          TITLE="Wickt 1.0.${VERSION_CODE} (branch ${BRANCH})"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            git push --force origin "HEAD:refs/tags/$TAG"
+            gh release upload "$TAG" Wickt.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "${NOTES:-New build}" --prerelease
+          else
+            gh release create "$TAG" Wickt.apk --target "$GITHUB_SHA" --title "$TITLE" --notes "${NOTES:-New build}" --prerelease
           fi
 
       - name: Set up Node (Firebase App Distribution)

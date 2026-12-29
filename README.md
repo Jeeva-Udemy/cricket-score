@@ -35,7 +35,8 @@ Notes:
   `repo` scope, and paste it in place of the password), or push over SSH if
   you have an SSH key set up.
 - Every subsequent push to `main` will re-trigger the build automatically.
-- **Try changes first:** push to `test`. That builds the APK but sends it to nobody. Merge into
+- **Try changes first:** push to `test`. That builds the APK but sends it to nobody, unless the
+  Admin chose `test` on the web page. Merge into
   `main` when it works; that updates the web page download and all testers.
 
 ## One-time setup: Google Sign-In for Backup & Resync
@@ -136,6 +137,14 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Choose which branch the web page offers** (Admin: log in on the web page, then "Get the app"). Every branch
+  build is a GitHub release, `build-<branch>` for all but main; the choice is `team_squads/app_channel`. Upload
+  `index.html` and `manifest.json` to the web page's repo. Android never installs a lower version over a
+  higher one: after offering `test`, going back to `main` needs a new build of `main`.
+- **Installed version checked before downloading** - the app compares itself with the build on offer
+  (`sync/AppUpdate.kt`; card on Home, My account). In Chrome on Android the web page also reads the installed
+  version (`getInstalledRelatedApps`; `asset_statements` in the manifest names the web page's address).
+- **Update names: Select all / Deselect all**; nothing is ticked at first.
 - **Tabs open at once** - `sync/AppData.kt` works out everything the pages show as soon as the app opens
   (first from the phone, then what is new online) and keeps it up to date. Pages read from it instead of
   loading when tapped; the turning circle only shows after pulling down.

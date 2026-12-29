@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#1a3636">
+<link rel="manifest" href="manifest.json">
 <title>Wickt · Live Cricket Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -190,6 +191,7 @@ a.btn.go{background:var(--acc);color:#fff;border-color:var(--acc)}
 .over .bl:last-child{border-bottom:0}
 .over .ball{border-color:var(--line)}.over .ball.w{border-color:var(--live)}.over .ball.b4{border-color:var(--g)}.over .ball.b6{border-color:var(--six)}.over .ball.x{border-color:var(--amber)}
 .over .bl span:last-child{min-width:0;overflow-wrap:anywhere}
+.have{color:var(--mut)}.have b{color:var(--ink)}
 .steps{margin:0;padding-left:20px;display:grid;gap:6px}
 
 /* test matches (admin only) */
@@ -1131,10 +1133,12 @@ onSnapshot(collection(db,"match_index"),snap=>{
 const got={team:false,live:false};let archAsked=false;
 function maybeArchive(){if(got.team&&got.live&&!archAsked){archAsked=true;setTimeout(loadArchive,400)}}
 let rbT=0;const soon=()=>{clearTimeout(rbT);rbT=setTimeout(rebuild,250)};
+const CHANNEL="app_channel";
 function listen(name,map,tsFields){
   onSnapshot(collection(db,name),snap=>{
     map.clear();
     if(name==="team_squads"){
+      onChannel(snap.docs.find(d=>d.id===CHANNEL)?.data());
       const l=JSON.stringify(snap.docs.find(d=>d.id===PLAYED)?.data().matches||{});
       if(l!==JSON.stringify(lineups)){lineups=JSON.parse(l);if(view&&view.x&&view.tab==="team")renderMatch()}}
     snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
@@ -1157,33 +1161,88 @@ listen("team_squads",src.squads,["updatedAtMillis","updatedAt"]);
 syncAdminUi();
 
 /* ---------- Android app ----------
-   Every build on GitHub (.github/workflows/build-apk.yml) publishes its APK as a release. This
-   address always points to the newest one, so the page never has to be changed for an update. */
-const REPO="Jeeva-Udemy/cricket-score",APK="https://github.com/"+REPO+"/releases/latest/download/Wickt.apk";
-let release=null;
-/* Top right: when the newest app was built, not when this page last loaded its data. Remembered in
-   the browser, because GitHub answers only 60 questions an hour per internet address. */
-const BUILT="wickt_built";
-function showBuild(b){
-  const t=new Date(b&&b.at);if(!b||!b.tag||isNaN(t))return;
-  $("#appL").textContent="Get the app "+b.tag;
-  $("#sync").textContent="App updated "+fdate(t.getTime())+", "+t.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+   Every build on GitHub (.github/workflows/build-apk.yml) publishes its APK as a release: main as the
+   newest release, any other branch as its own "build-<branch>". The Admin chooses here which one the
+   page offers (team_squads/app_channel); nothing chosen means main. */
+const REPO="Jeeva-Udemy/cricket-score",API="https://api.github.com/repos/"+REPO,APP_ID="com.example.cricketscorer";
+const isBranchTag=t=>typeof t==="string"&&/^build-[A-Za-z0-9._-]{1,100}$/.test(t);
+const apkUrl=tag=>"https://github.com/"+REPO+"/releases/"+(tag?"download/"+tag:"latest/download")+"/Wickt.apk";
+/* {tag:"" for main, n:80, branch, at, size}; null when the release has no app in it. */
+function asBuild(r,tag){
+  const a=(r.assets||[]).find(x=>x.name==="Wickt.apk"),n=/1\.0\.(\d+)/.exec(r.tag_name+" "+r.name);if(!a||!n)return null;
+  return {tag,n:+n[1],branch:tag?(/\(branch (.+)\)$/.exec(r.name||"")||[0,tag.slice(6)])[1]:"main",at:a.updated_at||r.published_at,size:a.size}}
+async function ask(path){const r=await fetch(API+path);if(r.status===404)return null;if(!r.ok)throw Error("GitHub "+r.status);return r.json()}
+const getBuild=async tag=>{const r=await ask("/releases/"+(tag?"tags/"+tag:"latest"));return r&&asBuild(r,tag)};
+/* build: undefined = not known yet, null = nothing to download. Remembered in the browser, because
+   GitHub answers only 60 questions an hour per internet address. */
+const BUILT="wickt_build2";
+let chosen="",build,installed=null,asked=null;
+try{const b=JSON.parse(localStorage.getItem(BUILT));if(b&&b.n&&(b.tag===""||isBranchTag(b.tag))){build=b;chosen=b.tag}}catch(e){}
+function showBuild(){
+  if(!build)return;
+  const t=new Date(build.at),v="1.0."+build.n;
+  $("#appL").textContent=installed&&installed>=build.n?"App is up to date":installed?"Update app to "+v:"Get the app "+v;
+  if(!isNaN(t))$("#sync").textContent="App updated "+fdate(t.getTime())+", "+t.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
 }
-try{showBuild(JSON.parse(localStorage.getItem(BUILT)))}catch(e){}
-fetch("https://api.github.com/repos/"+REPO+"/releases/latest").then(r=>r.ok?r.json():r.status===404?{none:true}:null).then(r=>{
-  release=r;if(!r||!r.tag_name)return;
-  const a=(r.assets||[]).find(x=>x.name==="Wickt.apk"),b={tag:r.tag_name,at:(a&&a.updated_at)||r.published_at};
-  showBuild(b);try{localStorage.setItem(BUILT,JSON.stringify(b))}catch(e){}
-}).catch(()=>{});
-$("#app").onclick=()=>{
-  const a=release&&(release.assets||[]).find(x=>x.name==="Wickt.apk");
-  if(release&&(release.none||(release.tag_name&&!a))){
-    openDialog("Wickt for Android",'<div class="empty"><b>The app will be here soon</b>The first download appears after the next app build.</div>');return}
-  const info=a?`Version ${esc(release.tag_name.replace(/^v/,""))} · ${fdate(new Date(release.published_at).getTime())} · ${(a.size/1048576).toFixed(0)} MB`:"Newest version";
-  openDialog("Wickt for Android",`<div class="card" style="display:grid;gap:12px"><div><b>${info}</b></div>
-  <a class="btn go" href="${APK}">Download the APK</a>
-  <ol class="steps"><li>Open the downloaded file on your Android phone.</li><li>If Android asks, allow installing apps from your browser.</li><li>Tap Install. If you already have Wickt, it is updated and your matches stay.</li></ol></div>`);
-};
+function setBuild(b){build=b;showBuild();if($("#dlg").open&&$("#appBox"))appDialog();if(b)try{localStorage.setItem(BUILT,JSON.stringify(b))}catch(e){}}
+async function onChannel(d){
+  const tag=isBranchTag(d&&d.tag)?d.tag:"";if(tag===asked)return;asked=tag;
+  if(tag!==chosen||build===undefined){chosen=tag;build=undefined}
+  try{let b=await getBuild(tag);if(asked!==tag)return;
+    if(!b&&tag){b=await getBuild("");if(asked!==tag)return;chosen=""}/* that build was deleted */
+    setBuild(b)}
+  catch(e){if(asked===tag){asked=null;if($("#dlg").open&&$("#appBox"))appDialog()}}
+}
+/* Chrome on Android tells this page, and no other site, which version of the app is installed: see
+   manifest.json here and asset_statements in the app. Any other browser: not known. */
+(async()=>{try{
+  const a=(await navigator.getInstalledRelatedApps()).find(x=>x.id===APP_ID),m=/(\d+)\s*$/.exec(a&&a.version||"");
+  if(m){installed=+m[1];showBuild();if($("#dlg").open&&$("#appBox"))appDialog()}
+}catch(e){}})();
+function appDialog(){
+  let h;const v=build&&"1.0."+build.n;
+  if(build===null)h='<div class="empty"><b>The app will be here soon</b>The first download appears after the next app build.</div>';
+  else{
+    const have=installed&&build?(installed===build.n?`<div class="have"><b>You already have this version.</b> Nothing to install.</div>`
+      :installed>build.n?`<div class="have"><b>Your phone has 1.0.${installed}, which is newer.</b> Nothing to install.</div>`
+      :`<div class="have"><b>Your phone has 1.0.${installed}.</b> Version ${v} is newer.</div>`):"";
+    const need=!installed||!build||installed<build.n;
+    h=`<div class="card" style="display:grid;gap:12px"><div><b>${build?`Version ${v}${build.tag?" · "+esc(build.branch)+" build":""} · ${fdate(new Date(build.at).getTime())} · ${(build.size/1048576).toFixed(0)} MB`:"Newest version"}</b></div>${have}
+  ${need?`<a class="btn go" href="${apkUrl(chosen)}">${installed&&build?"Update to "+v:"Download the APK"}</a>
+  <ol class="steps"><li>Open the downloaded file on your Android phone.</li><li>If Android asks, allow installing apps from your browser.</li><li>Tap Install. If you already have Wickt, it is updated and your matches stay.</li></ol>`:""}
+  ${installed?"":'<div class="have">Already have Wickt? Its version is in the app under My account.</div>'}</div>`}
+  openDialog("Wickt for Android",`<div id="appBox">${h}</div>${isAdmin?'<div id="chan"></div>':""}`);
+  if(isAdmin)drawChannels();
+}
+$("#app").onclick=()=>{builds=null;appDialog()};
+/* Admin: which branch's build everyone gets. */
+let builds=null;
+async function loadBuilds(){
+  const [tags,branches]=await Promise.all([ask("/git/matching-refs/tags/build-"),ask("/branches?per_page=100")]);
+  const list=await Promise.all(["",...(tags||[]).map(t=>t.ref.replace("refs/tags/","")).filter(isBranchTag)].map(getBuild));
+  const ready=list.filter(Boolean),names=new Set(ready.map(b=>b.branch));
+  return {ready,none:(branches||[]).map(b=>b.name).filter(n=>!names.has(n))};
+}
+async function drawChannels(){
+  const box=()=>$("#chan"),wrap=x=>{if(box())box().innerHTML='<div class="card" style="margin-top:12px"><b>App for everyone</b>'+x+"</div>"};
+  if(!builds){
+    wrap('<div class="have">Loading the builds…</div>');
+    try{builds=await loadBuilds()}catch(e){wrap('<div class="have">GitHub can\'t be reached, or was asked too often. Try again later.</div>');return}
+  }
+  const top=Math.max(0,...builds.ready.map(b=>b.n)),cur=builds.ready.find(b=>b.tag===chosen);
+  wrap(`<div class="have">Choose the branch this page offers for installing.</div><div role="radiogroup" aria-label="Branch" style="margin:8px 0">
+  ${builds.ready.map(b=>`<label class="pl"><input type="radio" name="chan" value="${esc(b.tag)}"${b.tag===chosen?" checked":""}><span><b>${esc(b.branch)}</b><br><small>1.0.${b.n} · ${fdate(new Date(b.at).getTime())}</small></span></label>`).join("")}
+  ${builds.none.map(n=>`<label class="pl" style="opacity:.6"><input type="radio" name="chan" disabled><span><b>${esc(n)}</b><br><small>No build yet</small></span></label>`).join("")}</div>
+  <div class="have" id="chanM" role="status">${cur&&cur.n<top?`Phones that already have 1.0.${top} can't install 1.0.${cur.n} over it. They need a newer build of ${esc(cur.branch)}.`:""}</div>`);
+  box().onchange=async e=>{
+    const b=builds.ready.find(x=>x.tag===e.target.value);if(!b||!isAdmin)return;
+    box().querySelectorAll("input").forEach(i=>i.disabled=true);
+    try{
+      await setDoc(doc(db,"team_squads",CHANNEL),{tag:b.tag,branch:b.branch,updatedAtMillis:Date.now()});
+      asked=chosen=b.tag;setBuild(b);
+    }catch(x){drawChannels().then(()=>{if($("#chanM"))$("#chanM").textContent="Couldn't save. Check the internet and try again."})}
+  };
+}
 route();
 </script>
 </body>

@@ -226,8 +226,8 @@ private fun CurrentMatch(viewModel: HomeViewModel, match: MatchEntity, onOpen: (
     }
 }
 
-/** Opens the Firebase App Tester app if installed (one-tap update), else the tester web page. */
-private fun openUpdate(context: Context, url: String) {
-    val tester = context.packageManager.getLaunchIntentForPackage("dev.firebase.appdistribution")
+/** A build for the testers opens in the Firebase App Tester app if installed; any other is downloaded from [url]. */
+internal fun openUpdate(context: Context, url: String) {
+    val tester = if ("appdistribution" !in url) null else context.packageManager.getLaunchIntentForPackage("dev.firebase.appdistribution")
     runCatching { context.startActivity(tester ?: Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }

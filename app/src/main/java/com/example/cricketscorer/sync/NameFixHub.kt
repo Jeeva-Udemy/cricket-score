@@ -27,7 +27,7 @@ object NameFixHub {
     private fun db() = FirebaseFirestore.getInstance()
     private fun squads() = db().collection("team_squads")
     private fun ref() = squads().document("name_fixes")
-    private val NOT_SQUADS = setOf("name_fixes", "player_merges", "match_players", "removed_players")
+    private val NOT_SQUADS = setOf("name_fixes", "player_merges", "match_players", "removed_players", "app_channel")
 
     data class Book(val version: Long, val fixes: List<NameFixer.Fix>)
 

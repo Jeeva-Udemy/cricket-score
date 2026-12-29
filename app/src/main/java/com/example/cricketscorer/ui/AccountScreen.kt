@@ -40,7 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.cricketscorer.BuildConfig
 import com.example.cricketscorer.data.TeamRole
+import com.example.cricketscorer.sync.AppUpdate
 import com.example.cricketscorer.ui.theme.ThemeMode
 import com.example.cricketscorer.ui.theme.ThemeStore
 import com.example.cricketscorer.viewmodel.TeamViewModel
@@ -106,6 +108,7 @@ fun AccountScreen(
                 Line()
                 LinkRow("Player profiles", "Photos and details", onOpenPlayerProfiles)
             }
+            VersionCard()
             WicktCard {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 ThemeMode.entries.forEach { m -> ChoiceRow(m.label, ThemeStore.mode == m, onClick = { ThemeStore.set(context, m) }) }
@@ -130,6 +133,31 @@ fun AccountScreen(
         confirm = "Log out", danger = true, onDismiss = { confirmLogout = false },
         onConfirm = { confirmLogout = false; viewModel.logout(); onLogout() }
     )
+}
+
+/** The installed version against the one the web page offers. */
+@Composable
+private fun VersionCard() {
+    val context = LocalContext.current
+    val offered by AppUpdate.offered.collectAsState()
+    LaunchedEffect(Unit) { AppUpdate.check() }
+    WicktCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("App version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                offered?.let {
+                    QuietText(
+                        when {
+                            AppUpdate.isNewer(it) -> "Version ${it.versionName} is ready"
+                            it.versionCode == BuildConfig.VERSION_CODE -> "You have the newest version"
+                            else -> "Newer than the one on the web page (${it.versionName})"
+                        }
+                    )
+                }
+            }
+            offered?.takeIf { AppUpdate.isNewer(it) }?.let { Button(onClick = { openUpdate(context, it.url) }) { Text("Update") } }
+        }
+    }
 }
 
 @Composable

@@ -19,6 +19,11 @@
         android:theme="@style/Theme.CricketScorer"
         android:supportsRtl="true">
 
+        <!-- Lets our own web page, and no other, ask Chrome which version of the app is installed. -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
         <!-- Join Shared Match by QR: lets Google Play services download/serve the barcode
              scanning UI on demand (com.google.mlkit:play-services-code-scanner). This does
              NOT require declaring android.permission.CAMERA — Play services owns that. -->

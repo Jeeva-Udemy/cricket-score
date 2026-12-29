@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +62,7 @@ fun NameFixScreen(viewModel: NameFixViewModel, onNavigateBack: () -> Unit) {
                         if (state.pending > 0 && state.progress == null) QuietText("${state.pending} matches are left from last time.")
                         WideButton(
                             state.progress?.let { "Updating: $it" }
-                                ?: if (chosen.isEmpty()) "Finish the rest" else "Update ${chosen.size} ${if (chosen.size == 1) "name" else "names"}",
+                                ?: if (chosen.isEmpty()) (if (state.pending > 0) "Finish the rest" else "Tick the names to update") else "Update ${chosen.size} ${if (chosen.size == 1) "name" else "names"}",
                             onClick = { confirm = true }, enabled = !state.busy && (chosen.isNotEmpty() || state.pending > 0)
                         )
                     }
@@ -82,11 +83,17 @@ fun NameFixScreen(viewModel: NameFixViewModel, onNavigateBack: () -> Unit) {
                     if (state.items.isNotEmpty()) item(key = "names") {
                         Column {
                             SectionTitle("Names to update")
-                            QuietText("You combined these names. Update them, and every scorecard shows the right one too.")
+                            QuietText("You combined these names. Tick the ones to update, and every scorecard shows the right name too.")
+                            val all = state.selectable.size
+                            if (all > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${chosen.size} of $all selected", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { viewModel.selectAll() }, enabled = !state.busy && chosen.size < all) { Text("Select all") }
+                                TextButton(onClick = { viewModel.deselectAll() }, enabled = !state.busy && chosen.isNotEmpty()) { Text("Deselect all") }
+                            }
                         }
                     }
                     items(state.items, key = { "n_${it.id}" }) { item ->
-                        NameCard(item, on = item.problem == null && item.id !in state.off, enabled = item.problem == null && !state.busy) { viewModel.toggle(item) }
+                        NameCard(item, on = item.problem == null && item.id in state.on, enabled = item.problem == null && !state.busy) { viewModel.toggle(item) }
                     }
                     if (state.sameNames.isNotEmpty()) item(key = "same") {
                         Column(Modifier.padding(top = 8.dp)) {

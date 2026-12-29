@@ -25,10 +25,10 @@ import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.sync.AppData
+import com.example.cricketscorer.sync.AppUpdate
 import com.example.cricketscorer.sync.MatchDeletion
 import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
-import com.example.cricketscorer.BuildConfig
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
 import com.google.android.gms.common.api.ApiException
@@ -187,7 +187,7 @@ class HomeViewModel(
         viewModelScope.launch {
             val note = runCatching { TeamSyncManager(repository, appContext).refreshEverything(force = true) }.getOrNull()
             AppData.touch()
-            checkForAppUpdate()
+            checkForAppUpdate(force = true)
             refreshAdminRole()
             _teamSyncMessage.value = note ?: "Everything is up to date."
             _refreshing.value = false
@@ -212,16 +212,14 @@ class HomeViewModel(
         @Volatile var lastArchiveRun = 0L
     }
 
-    // ---------- New version available (Firebase App Distribution) ----------
+    // ---------- New version available (sync/AppUpdate.kt) ----------
 
     private val _availableUpdate = MutableStateFlow<TeamHub.Release?>(null)
     val availableUpdate: StateFlow<TeamHub.Release?> = _availableUpdate.asStateFlow()
     fun dismissUpdate() { _availableUpdate.value = null }
 
-    private suspend fun checkForAppUpdate() {
-        runCatching { TeamHub.latestRelease() }.getOrNull()?.let { release ->
-            if (release.versionCode > BuildConfig.VERSION_CODE) _availableUpdate.value = release
-        }
+    private suspend fun checkForAppUpdate(force: Boolean = false) {
+        AppUpdate.check(force)?.let { release -> _availableUpdate.value = release.takeIf { AppUpdate.isNewer(it) } }
     }
 
     private fun observeMatches() {

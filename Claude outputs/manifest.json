@@ -1,0 +1,9 @@
+{
+  "name": "Wickt",
+  "short_name": "Wickt",
+  "start_url": "./",
+  "display": "browser",
+  "related_applications": [
+    { "platform": "play", "id": "com.example.cricketscorer" }
+  ]
+}

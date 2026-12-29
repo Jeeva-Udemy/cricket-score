@@ -31,8 +31,8 @@ class NameFixViewModel(
         val loading: Boolean = true,
         val allowed: Boolean = true,
         val items: List<NameFixer.Item> = emptyList(),
-        /** Ids of the items left out by hand. */
-        val off: Set<String> = emptySet(),
+        /** Ids of the ticked items. Nothing is ticked at first: an update can't be undone. */
+        val on: Set<String> = emptySet(),
         /** Matches the last run couldn't reach. */
         val pending: Int = 0,
         val sameNames: List<NameFixer.SameName> = emptyList(),
@@ -41,7 +41,9 @@ class NameFixViewModel(
         val linking: Boolean = false,
         val message: String? = null
     ) {
-        val chosen: List<NameFixer.Item> get() = items.filter { it.problem == null && it.id !in off }
+        val chosen: List<NameFixer.Item> get() = selectable.filter { it.id in on }
+        /** Items with a problem can't be ticked. */
+        val selectable: List<NameFixer.Item> get() = items.filter { it.problem == null }
         val busy: Boolean get() = progress != null || linking
     }
 
@@ -77,9 +79,12 @@ class NameFixViewModel(
     }
 
     fun toggle(item: NameFixer.Item) {
-        val off = _state.value.off
-        _state.value = _state.value.copy(off = if (item.id in off) off - item.id else off + item.id)
+        val on = _state.value.on
+        _state.value = _state.value.copy(on = if (item.id in on) on - item.id else on + item.id)
     }
+
+    fun selectAll() { _state.value = _state.value.copy(on = _state.value.selectable.map { it.id }.toSet()) }
+    fun deselectAll() { _state.value = _state.value.copy(on = emptySet()) }
 
     fun update() {
         val s = _state.value
@@ -89,6 +94,8 @@ class NameFixViewModel(
             val r = manager.updateNames(s.chosen) { done, of -> _state.value = _state.value.copy(progress = "$done of $of matches") }
             _state.value = _state.value.copy(
                 progress = null,
+                // Nothing reached the cloud: keep the ticks for another try.
+                on = if (r.error != null && r.updated == 0) _state.value.on else emptySet(),
                 message = when {
                     r.error != null && r.updated == 0 -> describeCloudError(r.error)
                     r.left > 0 || r.error != null -> "${r.updated} matches updated. The rest couldn't be reached: tap Update again when you're online."
