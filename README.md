@@ -136,6 +136,23 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Update names in all matches** (Admin; menu of Stats and of Player profiles) - combining players only adds
+  their stats up. This also writes the chosen name into every saved match, team and profile, on all
+  phones and in Firestore. The corrections are the shared list `team_squads/name_fixes`
+  (`stats/NameFixer.kt`, `sync/NameFixHub.kt`); phones with this version apply it on their next sync. Matches
+  being played are left alone. It also lists the same name in two teams, to combine with one tap.
+- **Choose the players before the match** - new step in "New match", also from Teams > Choose players and
+  start: everyone on the Players page can be ticked, or a new player added. Scoring then only offers them.
+- **Playing for another team** - a guest chosen for a team is linked to the player of their own team
+  (`stats/TeamPicker.kt`, saved as an ordinary merge), so the stats stay with one player.
+- **Renaming a profile** renames the player: matches and teams under the old name follow, no second entry.
+- **Gold, silver and bronze cards** for the first three batters and bowlers in Stats (`ui/MedalCard.kt`)
+  and on the web page's Players tab (`medalCard` in index.html, with the rest in the table from the 4th).
+- **Email kept with the member** — `team_members/{mobile}.email`, so Existing User brings it back. Phones
+  that are already logged in send theirs the next time the app opens; if it is still missing, Existing User asks once.
+- **Matches > All phones** opens and closes by day like This phone; the newest day starts open.
+- **Ring around every profile picture and initials** (`Modifier.profileRing`).
+- **Web page** shows when the newest app was built (from the GitHub release) instead of the last refresh.
 - **Existing User** on the login page — logs in with only the mobile number when it is in
   `team_members`, e.g. after reinstalling; otherwise the person logs in as a new user with name,
   mobile number and email. There is no OTP: a number is trusted as typed.

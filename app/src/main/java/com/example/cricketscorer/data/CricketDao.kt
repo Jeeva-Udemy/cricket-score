@@ -93,6 +93,30 @@ interface CricketDao {
     @Query("SELECT * FROM ball_events WHERE inningsId = :inningsId ORDER BY ballId ASC")
     suspend fun getBallEventsForInnings(inningsId: Long): List<BallEventEntity>
 
+    @Update
+    suspend fun updateBallEvents(ballEvents: List<BallEventEntity>)
+
+    @Update
+    suspend fun updateInningsList(innings: List<InningsEntity>)
+
+    @Update
+    suspend fun updatePlayers(players: List<PlayerEntity>)
+
+    @Query("DELETE FROM players WHERE playerId IN (:playerIds)")
+    suspend fun deletePlayers(playerIds: List<Long>)
+
+    /** Corrected player names (see stats/NameFixer), all or none. */
+    @Transaction
+    suspend fun applyNames(
+        innings: List<InningsEntity>, ballEvents: List<BallEventEntity>, players: List<PlayerEntity>, droppedPlayers: List<Long>
+    ) {
+        updateInningsList(innings)
+        updateBallEvents(ballEvents)
+        updatePlayers(players)
+        // SQLite takes a limited number of values at once.
+        droppedPlayers.chunked(500).forEach { deletePlayers(it) }
+    }
+
     @Query("DELETE FROM ball_events WHERE ballId = :ballId")
     suspend fun deleteBallEvent(ballId: Long)
 

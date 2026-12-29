@@ -184,6 +184,20 @@ class CricketRepository(private val dao: CricketDao) {
             includeMatches = scope != BackupDataScope.SQUAD
         )
 
+    /** Saves the differences between two versions of this phone's data that differ only in player names. */
+    suspend fun applyNames(before: BackupSnapshot, after: BackupSnapshot) {
+        if (before == after) return
+        val oldInnings = before.innings.associateBy { it.inningsId }
+        val oldBalls = before.ballEvents.associateBy { it.ballId }
+        val oldPlayers = before.players.associateBy { it.playerId }
+        dao.applyNames(
+            innings = after.innings.filter { it != oldInnings[it.inningsId] },
+            ballEvents = after.ballEvents.filter { it != oldBalls[it.ballId] },
+            players = after.players.filter { it != oldPlayers[it.playerId] },
+            droppedPlayers = (oldPlayers.keys - after.players.map { it.playerId }.toSet()).toList()
+        )
+    }
+
     // ---------- Player merges ("Merge players") ----------
     fun observePlayerMerges(): Flow<List<PlayerMergeEntity>> = dao.observeAllPlayerMerges()
     suspend fun getPlayerMerges(): List<PlayerMergeEntity> = dao.getAllPlayerMerges()

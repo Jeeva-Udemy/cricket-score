@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,9 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.model.TossDecision
 import com.example.cricketscorer.viewmodel.MatchSetupViewModel
 
-private val StepTitles = listOf("Who is playing?", "How long is the match?", "Who won the toss?", "Who starts?")
+private val StepTitles = listOf("Which teams?", "Who is playing?", "How long is the match?", "Who won the toss?", "Who starts?")
 
-/** New match in four short steps. The button at the bottom says what is still missing. */
+/** New match in five short steps. The button at the bottom says what is still missing. */
 @Composable
 fun MatchSetupScreen(
     viewModel: MatchSetupViewModel,
@@ -46,8 +48,6 @@ fun MatchSetupScreen(
     LaunchedEffect(roomCode) { viewModel.configureForRoom(roomCode) }
 
     val teams by viewModel.squads.collectAsState()
-    val playersA by viewModel.squadAPlayers.collectAsState()
-    val playersB by viewModel.squadBPlayers.collectAsState()
     var step by rememberSaveable { mutableIntStateOf(0) }
     val back: () -> Unit = { if (step > 0) step-- else onNavigateBack() }
     BackHandler(enabled = step > 0) { step-- }
@@ -56,6 +56,12 @@ fun MatchSetupScreen(
     val teamB = viewModel.teamBName
     val overs = viewModel.totalOvers.toIntOrNull()
     val perSide = viewModel.playersPerTeam.toIntOrNull()
+    val aBats = (viewModel.tossDecision == TossDecision.BAT) == (viewModel.tossWinnerTeam == teamA)
+    val batters = (if (aBats) viewModel.picksA else viewModel.picksB).map { it.name }
+    val bowlers = (if (aBats) viewModel.picksB else viewModel.picksA).map { it.name }
+    // Chosen before the toss was changed: now in the wrong team.
+    fun wrongSide(name: String, own: List<String>, other: List<String>) = name.isNotBlank() && name !in own && name in other
+    LaunchedEffect(step) { if (step == 1) viewModel.preparePlayers() }
     val missing: String? = when (step) {
         0 -> when {
             teamA.isBlank() || teamB.isBlank() -> "Choose both teams"
@@ -63,20 +69,25 @@ fun MatchSetupScreen(
             else -> null
         }
         1 -> when {
+            viewModel.picksA.size < 2 -> "Choose at least 2 players of $teamA"
+            viewModel.picksB.size < 2 -> "Choose at least 2 players of $teamB"
+            else -> null
+        }
+        2 -> when {
             overs == null || overs !in 1..100 -> "Enter the number of overs"
             perSide == null || perSide !in 2..20 -> "Enter the players per team"
             else -> null
         }
-        2 -> when {
+        3 -> when {
             viewModel.tossWinnerTeam != teamA && viewModel.tossWinnerTeam != teamB -> "Choose who won the toss"
             viewModel.activeRoomCode != null && viewModel.scoringTeam == null -> "Choose the team this phone scores for"
             else -> null
         }
         else -> when {
-            viewModel.strikerName.isBlank() -> "Choose the striker"
-            viewModel.nonStrikerName.isBlank() -> "Choose the non-striker"
+            viewModel.strikerName.isBlank() || wrongSide(viewModel.strikerName, batters, bowlers) -> "Choose the striker"
+            viewModel.nonStrikerName.isBlank() || wrongSide(viewModel.nonStrikerName, batters, bowlers) -> "Choose the non-striker"
             viewModel.strikerName.trim().equals(viewModel.nonStrikerName.trim(), ignoreCase = true) -> "Choose two different batters"
-            viewModel.openingBowlerName.isBlank() -> "Choose the bowler"
+            viewModel.openingBowlerName.isBlank() || wrongSide(viewModel.openingBowlerName, bowlers, batters) -> "Choose the bowler"
             else -> null
         }
     }
@@ -91,7 +102,9 @@ fun MatchSetupScreen(
                 )
             }
         }
-        Column(
+        // Its long list scrolls by itself.
+        if (step == 1) TeamPlayersStep(viewModel, Modifier.weight(1f))
+        else Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(PagePadding).animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -101,18 +114,23 @@ fun MatchSetupScreen(
                     TeamPickField("Team A", teamA, teams.filter { it.teamName != teamB }, { viewModel.selectSquadForTeamA(it) }, { viewModel.typeTeamName(true, it) })
                     Text("vs", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     TeamPickField("Team B", teamB, teams.filter { it.teamName != teamA }, { viewModel.selectSquadForTeamB(it) }, { viewModel.typeTeamName(false, it) })
-                    if (teams.isEmpty()) QuietText("Save a team under Teams, and its players can be picked in every match.")
+                    if (teams.isEmpty()) QuietText("Teams saved under Teams show here. You can also type a new one.")
                     if (viewModel.canTest) TestChoice(viewModel.testChosen) { viewModel.testChosen = it }
                 }
-                1 -> {
+                2 -> {
                     Text("Overs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     PillFlow { listOf(5, 6, 8, 10, 12, 15, 20).forEach { n -> Pill("$n", selected = overs == n) { viewModel.totalOvers = "$n" } } }
                     StepperField("Overs", viewModel.totalOvers, { viewModel.totalOvers = it }, min = 1, max = 100)
                     Text("Players per team", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     StepperField("Players", viewModel.playersPerTeam, { viewModel.playersPerTeam = it }, min = 2, max = 20)
+                    val most = maxOf(viewModel.picksA.size, viewModel.picksB.size)
                     if (perSide != null && perSide >= 2) QuietText("The innings ends by itself at ${perSide - 1} wickets.")
+                    if (most in 2..20 && perSide != most) Row(verticalAlignment = Alignment.CenterVertically) {
+                        QuietText("You chose ${viewModel.picksA.size} and ${viewModel.picksB.size} players.", Modifier.weight(1f))
+                        TextButton(onClick = { viewModel.playersPerTeam = "$most" }) { Text("Use $most") }
+                    }
                 }
-                2 -> {
+                3 -> {
                     TeamChoice(teamA, teamB, viewModel.tossWinnerTeam) { viewModel.tossWinnerTeam = it }
                     Text("They chose to", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -126,12 +144,6 @@ fun MatchSetupScreen(
                     }
                 }
                 else -> {
-                    val aBats = (viewModel.tossDecision == TossDecision.BAT) == (viewModel.tossWinnerTeam == teamA)
-                    // Names used before are only offered for a team that has no saved players.
-                    val namesA = playersA.map { it.name }.ifEmpty { viewModel.recentPlayerNames.toList() }
-                    val namesB = playersB.map { it.name }.ifEmpty { viewModel.recentPlayerNames.toList() }
-                    val batters = if (aBats) namesA else namesB
-                    val bowlers = if (aBats) namesB else namesA
                     Text("${if (aBats) teamA else teamB} batting", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     PlayerPickerField("Striker", viewModel.strikerName, { viewModel.strikerName = it }, batters.filter { it != viewModel.nonStrikerName })
                     PlayerPickerField("Non-striker", viewModel.nonStrikerName, { viewModel.nonStrikerName = it }, batters.filter { it != viewModel.strikerName })

@@ -15,7 +15,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * First screen of the app. Someone already in the team can choose "Existing User" and
- * give only their mobile number. For everyone else, name, mobile number and email are all mandatory. Logging in adds the
+ * give only their mobile number; their name and email come from the team list. For everyone else, name, mobile number and email are all mandatory. Logging in adds the
  * number to the team as a User; a number that already is a Manager or Admin keeps that role.
  *
  * Works without internet too (grounds often have none): the details are saved on the phone and
@@ -40,15 +40,23 @@ class LoginViewModel(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    /** "Existing User" whose email isn't in the team list yet: it is asked this one time. */
+    private val _emailMissing = MutableStateFlow(false)
+    val emailMissing: StateFlow<Boolean> = _emailMissing.asStateFlow()
+
     fun showExistingUser(show: Boolean) {
         _existingUser.value = show
-        _problem.value = null
+        mobileChanged()
     }
 
-    fun clearProblem() { _problem.value = null }
+    fun mobileChanged() {
+        _problem.value = null
+        _emailMissing.value = false
+    }
 
-    /** "Existing User": logs in only when [mobile] is in the team list; else says what to do. */
-    fun loginExisting(mobile: String, onLoggedIn: () -> Unit) {
+    /** "Existing User": logs in only when [mobile] is in the team list; else says what to do.
+     *  [email] only counts while [emailMissing]. */
+    fun loginExisting(mobile: String, email: String, onLoggedIn: () -> Unit) {
         if (_working.value) return
         _working.value = true
         _problem.value = null
@@ -64,9 +72,16 @@ class LoginViewModel(
                 // Added by an Admin with only the number.
                 member.name.isBlank() ->
                     _problem.value = "This number is in the team, but without a name. Please log in as a new user once. Your role stays the same."
+                member.email.isBlank() && !_emailMissing.value -> _emailMissing.value = true
                 else -> {
-                    UserProfileStore.saveReturning(appContext, member.name, number)
+                    val address = member.email.ifBlank { email.trim() }
+                    UserProfileStore.saveReturning(appContext, member.name, number, address)
                     UserProfileStore.setCachedRole(appContext, member.role)
+                    if (member.email.isBlank()) {
+                        // Not waited for: without internet the next app open sends it again.
+                        launch { runCatching { TeamHub.requestTesterAccess(address, member.name, number) } }
+                        launch { runCatching { TeamSyncManager(repository, appContext).registerIfNeeded() } }
+                    } else UserProfileStore.setRegistered(appContext, number, address)
                     showExistingUser(false)
                     onLoggedIn()
                 }

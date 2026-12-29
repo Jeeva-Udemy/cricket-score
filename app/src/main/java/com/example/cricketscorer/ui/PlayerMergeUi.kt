@@ -1,6 +1,5 @@
 package com.example.cricketscorer.ui
 
-import com.example.cricketscorer.ui.theme.cricket
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.BorderStroke
@@ -56,13 +55,14 @@ import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
  * For Admin and Manager only.
  */
 @Composable
-fun PlayerMergeScaffold(title: String, viewModel: PlayerStatsViewModel, content: @Composable () -> Unit) {
+fun PlayerMergeScaffold(title: String, viewModel: PlayerStatsViewModel, onUpdateNames: () -> Unit, content: @Composable () -> Unit) {
     val mergeMode by viewModel.mergeMode.collectAsState()
     val selectedKeys by viewModel.selectedKeys.collectAsState()
     val merges by viewModel.merges.collectAsState()
     val players by viewModel.players.collectAsState()
     val message by viewModel.message.collectAsState()
     val canMerge by viewModel.canMerge.collectAsState()
+    val isAdmin by viewModel.isAdmin.collectAsState()
     val refreshing by viewModel.refreshing.collectAsState()
     val cloudNote by viewModel.cloudNote.collectAsState()
     var showMergeDialog by remember { mutableStateOf(false) }
@@ -92,6 +92,7 @@ fun PlayerMergeScaffold(title: String, viewModel: PlayerStatsViewModel, content:
                 MoreMenu(buildList {
                     if (canMerge && players.size >= 2) add(MenuAction("Same person? Combine names") { viewModel.setMergeMode(true) })
                     if (canMerge && merges.isNotEmpty()) add(MenuAction("Split combined names") { showMergedList = true })
+                    if (isAdmin) add(MenuAction("Update names in all matches", onClick = onUpdateNames))
                 })
             })
         }
@@ -167,7 +168,7 @@ private fun MergeHintCard(
 }
 
 /** A player in the lists: tap opens the profile, or ticks them while combining names. Holding a
- *  player starts combining with that one ticked. [top] = first place, on the dark panel. */
+ *  player starts combining with that one ticked. [medal] = one of the first three. */
 @Composable
 internal fun SelectablePlayerCard(
     player: PlayerStatsCalculator.PlayerCareerStats,
@@ -177,20 +178,20 @@ internal fun SelectablePlayerCard(
     /** Non-null = this player was combined and the viewer may split them again. */
     onRevert: (() -> Unit)?,
     onOpen: () -> Unit,
-    top: Boolean = false,
+    medal: Medal? = null,
     /** Gets the colour for secondary text on this card. */
     content: @Composable (quiet: Color) -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    Surface(
+    if (medal != null) MedalCard(medal) {
+        PlayerCardBody(player, mergeMode, isSelected, onToggle, onRevert, onOpen) { content(medal.quiet) }
+    } else Surface(
         shape = MaterialTheme.shapes.medium,
-        color = when { isSelected -> c.primaryContainer; top -> MaterialTheme.cricket.board; else -> c.surfaceContainerLowest },
-        contentColor = when { isSelected -> c.onPrimaryContainer; top -> MaterialTheme.cricket.onBoard; else -> c.onSurface },
-        border = if (top) null else BorderStroke(1.dp, if (isSelected) c.primary else c.outlineVariant)
+        color = if (isSelected) c.primaryContainer else c.surfaceContainerLowest,
+        contentColor = if (isSelected) c.onPrimaryContainer else c.onSurface,
+        border = BorderStroke(1.dp, if (isSelected) c.primary else c.outlineVariant)
     ) {
-        PlayerCardBody(player, mergeMode, isSelected, onToggle, onRevert, onOpen) {
-            content(if (top && !isSelected) MaterialTheme.cricket.onBoardQuiet else c.onSurfaceVariant)
-        }
+        PlayerCardBody(player, mergeMode, isSelected, onToggle, onRevert, onOpen) { content(c.onSurfaceVariant) }
     }
 }
 
@@ -253,7 +254,7 @@ private fun MergePlayersDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (teamsDiffer) ErrorText("These entries are from different teams. Only combine them if it is really one person.")
-                QuietText("Scorecards don't change, only the stats are added up. You can split them again from the menu.")
+                QuietText("The stats are added up; you can split them again from the menu. To correct the name in the scorecards too, the Admin uses Update names in all matches.")
             }
         },
         confirmButton = {

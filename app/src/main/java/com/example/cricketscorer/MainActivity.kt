@@ -77,6 +77,8 @@ import com.example.cricketscorer.viewmodel.LoginViewModel
 import com.example.cricketscorer.viewmodel.MatchDashboardViewModel
 import com.example.cricketscorer.viewmodel.MatchSetupViewModel
 import com.example.cricketscorer.viewmodel.OverallDashboardViewModel
+import com.example.cricketscorer.ui.NameFixScreen
+import com.example.cricketscorer.viewmodel.NameFixViewModel
 import com.example.cricketscorer.viewmodel.PlayerProfilesViewModel
 import com.example.cricketscorer.viewmodel.PlayerStatsViewModel
 import com.example.cricketscorer.viewmodel.RoomsViewModel
@@ -296,8 +298,14 @@ fun CricketNavHost(
                 viewModel = profilesViewModel,
                 openName = backStackEntry.arguments?.getString("name"),
                 openTeam = backStackEntry.arguments?.getString("team").orEmpty(),
-                onNavigateBack = ::goBack
+                onNavigateBack = ::goBack,
+                onUpdateNames = { navController.navigate("nameFix") }
             )
+        }
+
+        composable("nameFix") {
+            val nameFixViewModel: NameFixViewModel = viewModel(factory = factory)
+            NameFixScreen(viewModel = nameFixViewModel, onNavigateBack = ::goBack)
         }
 
         composable(
@@ -329,7 +337,8 @@ fun CricketNavHost(
                 viewModel = playerStatsViewModel,
                 onOpenPlayer = openPlayer,
                 onOpenProfiles = { navController.navigate("players") },
-                onOpenDashboard = { navController.navigate("overallDashboard") }
+                onOpenDashboard = { navController.navigate("overallDashboard") },
+                onUpdateNames = { navController.navigate("nameFix") }
             )
         }
 
@@ -364,7 +373,11 @@ fun CricketNavHost(
 
         composable("squads") {
             val squadViewModel: SquadViewModel = viewModel(factory = factory)
-            SquadScreen(viewModel = squadViewModel)
+            SquadScreen(
+                viewModel = squadViewModel,
+                onPickPlayers = { navController.navigate("setup") },
+                onAllPlayers = { navController.navigate("players") }
+            )
         }
 
         composable(

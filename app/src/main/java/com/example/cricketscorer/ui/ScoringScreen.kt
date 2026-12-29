@@ -164,8 +164,8 @@ fun ScoringScreen(
         OpeningPlayersDialog(
             battingTeam = innings.battingTeam,
             bowlingTeam = innings.bowlingTeam,
-            batters = state.battingSquadPlayerNames.ifEmpty { state.availableIncomingBatsmen },
-            bowlers = state.bowlingSquadPlayerNames.ifEmpty { state.recentPlayerNames.toList() },
+            batters = state.battingNames.ifEmpty { state.availableIncomingBatsmen },
+            bowlers = state.bowlingNames.ifEmpty { state.recentPlayerNames.toList() },
             onLeave = onNavigateBack,
             onConfirm = { striker, nonStriker, bowler -> viewModel.confirmOpeningPlayers(striker, nonStriker, bowler) }
         )
@@ -181,7 +181,7 @@ fun ScoringScreen(
         ScoringPopup.PLAYERS -> MatchPlayersDialog(
             load = { viewModel.matchForPlayers() },
             suggestion = { viewModel.suggestPlayers(it) },
-            onDismiss = ::close,
+            onDismiss = { close(); viewModel.refreshLineup() },
             dismissLabel = if (state.showOpeningPlayersPrompt) "Skip" else "Cancel"
         )
         ScoringPopup.WICKET -> WicketDialog(state, onDismiss = ::close) { w ->

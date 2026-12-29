@@ -25,8 +25,8 @@ object MatchPlayersHub {
     suspend fun refresh() { ref().get(Source.SERVER).await() }
 
     /** Saves the teams of one match. In [cached] at once; the upload follows when there is internet. */
-    fun save(matchKey: String, teamA: List<String>, teamB: List<String>): Task<Void> = ref().set(
-        mapOf("matches" to mapOf(matchKey to mapOf("a" to teamA, "b" to teamB))), SetOptions.merge()
+    fun save(matchKey: String, teamA: List<String>?, teamB: List<String>?): Task<Void> = ref().set(
+        mapOf("matches" to mapOf(matchKey to listOfNotNull(teamA?.let { "a" to it }, teamB?.let { "b" to it }).toMap())), SetOptions.merge()
     )
 
     private fun parse(doc: DocumentSnapshot): Map<String, Lineup> =

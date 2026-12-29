@@ -44,6 +44,7 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
     val working by viewModel.working.collectAsState()
     val existingUser by viewModel.existingUser.collectAsState()
     val problem by viewModel.problem.collectAsState()
+    val emailMissing by viewModel.emailMissing.collectAsState()
     var form by remember { mutableStateOf(viewModel.savedProfile) }
     BackHandler(enabled = existingUser && !working) { viewModel.showExistingUser(false) }
 
@@ -72,11 +73,15 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         if (existingUser) {
-            val valid = UserProfileStore.isValidMobile(form.mobile)
-            fun logIn() { if (valid && !working) viewModel.loginExisting(form.mobile, onLoggedIn) }
+            val valid = UserProfileStore.isValidMobile(form.mobile) && (!emailMissing || UserProfileStore.isValidEmail(form.email))
+            fun logIn() { if (valid && !working) viewModel.loginExisting(form.mobile, form.email, onLoggedIn) }
             MobileField(
-                form.mobile, { form = form.copy(mobile = it); viewModel.clearProblem() },
-                hint = "The number you logged in with before", last = true, onDone = ::logIn
+                form.mobile, { form = form.copy(mobile = it); viewModel.mobileChanged() },
+                hint = "The number you logged in with before", last = !emailMissing, onDone = ::logIn
+            )
+            if (emailMissing) EmailField(
+                form.email, { form = form.copy(email = it) },
+                hint = "We found you, but not your email yet. Enter it once and it is kept with your number.", onDone = ::logIn
             )
             problem?.let { ErrorText(it, Modifier.fillMaxWidth()) }
             WideButton(if (working) "Checking…" else "Log in", enabled = !working && valid, onClick = ::logIn)
@@ -124,7 +129,6 @@ private fun MobileField(value: String, onChange: (String) -> Unit, hint: String,
 /** Name / mobile / email, all mandatory — on the login page and in "Edit profile". */
 @Composable
 internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProfileStore.Profile) -> Unit) {
-    val emailWrong = form.email.isNotBlank() && !UserProfileStore.isValidEmail(form.email)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = form.name,
@@ -135,17 +139,25 @@ internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProf
             modifier = Modifier.fillMaxWidth()
         )
         MobileField(form.mobile, { onChange(form.copy(mobile = it)) }, hint = "Your team finds you by this number")
-        OutlinedTextField(
-            value = form.email,
-            onValueChange = { onChange(form.copy(email = it.trim())) },
-            label = { Text("Email") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-            isError = emailWrong,
-            supportingText = {
-                Text(if (emailWrong) "Enter a full address, like name@gmail.com" else "New versions of the app are sent here. Use this phone's Google account.")
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+        EmailField(form.email, { onChange(form.copy(email = it)) })
     }
+}
+
+@Composable
+private fun EmailField(
+    value: String, onChange: (String) -> Unit,
+    hint: String = "New versions of the app are sent here. Use this phone's Google account.", onDone: (() -> Unit)? = null
+) {
+    val wrong = value.isNotBlank() && !UserProfileStore.isValidEmail(value)
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.trim()) },
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions(),
+        isError = wrong,
+        supportingText = { Text(if (wrong) "Enter a full address, like name@gmail.com" else hint) },
+        modifier = Modifier.fillMaxWidth()
+    )
 }

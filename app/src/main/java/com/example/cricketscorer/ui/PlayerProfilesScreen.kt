@@ -84,11 +84,16 @@ fun PlayerProfilesScreen(
     viewModel: PlayerProfilesViewModel,
     openName: String?,
     openTeam: String,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onUpdateNames: () -> Unit
 ) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var confirmDelete by remember { mutableStateOf(false) }
+    var choosingSame by remember { mutableStateOf(false) }
+    var combineWith by remember { mutableStateOf<PlayerDirectory.Player?>(null) }
+    // The form as it was when Save was tapped, for when the question "one person?" is answered.
+    var asked by remember { mutableStateOf<Triple<PlayerProfile, Uri?, Boolean>?>(null) }
 
     // Opened by tapping a player on Player Stats / Rankings: show that player once.
     var handledOpen by rememberSaveable { mutableStateOf(false) }
@@ -131,9 +136,11 @@ fun PlayerProfilesScreen(
                 },
                 onBack = { goBack() },
                 actions = {
-                    if (editing == null && open?.profile != null) MoreMenu(buildList {
-                        if (state.canEdit(open)) add(MenuAction("Edit profile") { viewModel.startEdit(open) })
-                        if (state.canDelete) add(MenuAction("Delete profile", danger = true) { confirmDelete = true })
+                    if (editing == null && open == null && state.canDelete) MoreMenu(listOf(MenuAction("Update names in all matches", onClick = onUpdateNames)))
+                    if (editing == null && open != null) MoreMenu(buildList {
+                        if (open.profile != null && state.canEdit(open)) add(MenuAction("Edit profile") { viewModel.startEdit(open) })
+                        if (state.canManage) add(MenuAction("Same person as another player") { choosingSame = true })
+                        if (open.profile != null && state.canDelete) add(MenuAction("Delete profile", danger = true) { confirmDelete = true })
                     })
                 }
             )
@@ -158,7 +165,7 @@ fun PlayerProfilesScreen(
                     canSetOwner = state.canManage,
                     saving = state.saving,
                     onChanged = { unsaved = it },
-                    onSave = { profile, photo, remove -> viewModel.save(profile, photo, remove) }
+                    onSave = { profile, photo, remove -> asked = Triple(profile, photo, remove); viewModel.save(profile, photo, remove) }
                 )
                 open != null -> PlayerPage(
                     player = open,
@@ -183,6 +190,33 @@ fun PlayerProfilesScreen(
         "Leave without saving?", "Your changes to this profile are lost.", confirm = "Leave", danger = true, dismiss = "Keep editing",
         onDismiss = { askLeave = false }, onConfirm = { askLeave = false; viewModel.cancelEdit() }
     )
+    state.sameAs?.let { other ->
+        ConfirmDialog(
+            "Is it the same person?",
+            "There already is a ${other.name} in ${other.team}. If it is one person, both are combined and their runs and wickets are added up." +
+                (if (other.profile != null) " The photo and details of that ${other.name} are kept, not the ones you just entered." else "") +
+                " If not, go back and choose a different name.",
+            confirm = "Same person", dismiss = "Go back", onDismiss = { viewModel.cancelSameAs() },
+            onConfirm = { asked?.let { (profile, photo, remove) -> viewModel.save(profile, photo, remove, samePerson = true) } }
+        )
+    }
+    if (choosingSame && open != null) {
+        val others = remember(state.players, open.key) {
+            state.players.filter { it.key != open.key }.associateBy { if (it.team.isBlank()) it.name else "${it.name} (${it.team})" }
+        }
+        PlayerPickDialog(
+            title = "Who is ${open.name} really?", subtitle = "The name and team you choose here stay.",
+            names = others.keys.toList(), onPick = { label -> others[label]?.let { combineWith = it; choosingSame = false } },
+            onDismiss = { choosingSame = false }
+        )
+    }
+    combineWith?.let { other ->
+        ConfirmDialog(
+            "Combine ${open?.name.orEmpty()} with ${other.name}?",
+            "Their runs, wickets and matches are added up under ${other.name}" + (if (other.team.isBlank()) "" else " (${other.team})") + ". You can split them again in Stats.",
+            confirm = "Combine", onDismiss = { combineWith = null }, onConfirm = { combineWith = null; viewModel.combineOpenWith(other) }
+        )
+    }
     if (confirmDelete && open?.profile != null) ConfirmDialog(
         "Delete ${open.name}'s profile?", "The photo and details are deleted for everyone. Matches and stats stay. This can't be undone.",
         confirm = "Delete", danger = true, onDismiss = { confirmDelete = false },
@@ -390,7 +424,7 @@ private fun MatchByMatch(log: List<PlayerMatchLog.Entry>) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(m.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${dates.format(Date(m.playedAt))} • ${m.result}",
+                    "${dates.format(Date(m.playedAt))} • ${m.result}" + if (m.guestFor.isBlank()) "" else " • Played for ${m.guestFor}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -546,7 +580,7 @@ private fun ProfileEditor(
         FormField("Player name", form.name, { form = form.copy(name = capitalizeFirstLetter(it)) })
         FormField(
             "Team", form.team, { form = form.copy(team = capitalizeFirstLetter(it)) },
-            hint = "Use the same name and team as in the matches, so the career numbers show up."
+            hint = "The player's own team. Matches played for another team count here too."
         )
         ChoiceField("Playing role", form.playingRole, PlayerProfile.PLAYING_ROLES) { form = form.copy(playingRole = it) }
         ChoiceField("Batting style", form.battingStyle, PlayerProfile.BATTING_STYLES) { form = form.copy(battingStyle = it) }

@@ -17,6 +17,9 @@ import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.sync.AllMatches
+import com.example.cricketscorer.data.TestLineups
+import com.example.cricketscorer.stats.Lineup
+import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.sync.MatchPlayersHub
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.model.DismissedEnd
@@ -109,6 +112,8 @@ data class ScoringUiState(
     // RecentPlayersStore inside existingBowlers/availableIncomingBatsmen below, because this
     // is a plain data class with no Context of its own to read SharedPreferences with.
     val recentPlayerNames: Set<String> = emptySet(),
+    /** Who was chosen for this match. Then only they are offered, not everyone ever saved. */
+    val lineup: Lineup? = null,
     val myDeviceId: String = "",
     /** The live code's room document: phones in the shared match, and any takeover. */
     val room: CloudSync.RoomInfo? = null,
@@ -253,6 +258,25 @@ data class ScoringUiState(
         return@lazy selectedInningsBallEvents.filter { it.overNumber == inn.completedOvers }
     }
 
+    /** The chosen players of [team]; empty when nobody chose the team. */
+    private fun chosenFor(team: String?): List<String> {
+        val m = match ?: return emptyList()
+        val names = when {
+            team == null -> null
+            PlayerIdentity.keyPart(team) == PlayerIdentity.keyPart(m.teamAName) -> lineup?.teamA
+            PlayerIdentity.keyPart(team) == PlayerIdentity.keyPart(m.teamBName) -> lineup?.teamB
+            else -> null
+        }
+        return names.orEmpty().filter { it.isNotBlank() }
+    }
+
+    /** Who can bat / bowl and field in this innings: the chosen players, else the saved team. */
+    val battingNames: List<String> by lazy(LazyThreadSafetyMode.NONE) { chosenFor(currentInnings?.battingTeam).ifEmpty { battingSquadPlayerNames } }
+    val bowlingNames: List<String> by lazy(LazyThreadSafetyMode.NONE) { chosenFor(currentInnings?.bowlingTeam).ifEmpty { bowlingSquadPlayerNames } }
+    /** Every name used before is only offered when there is neither a chosen nor a saved team. */
+    private val anyBatter: Boolean get() = chosenFor(currentInnings?.battingTeam).isEmpty() && currentInnings?.battingSquadId == null
+    private val anyBowler: Boolean get() = chosenFor(currentInnings?.bowlingTeam).isEmpty() && currentInnings?.bowlingSquadId == null
+
     val existingBowlers: List<String> by lazy(LazyThreadSafetyMode.NONE) {
         val balls = selectedInningsBallEvents
         val fromBalls = balls.map { it.bowlerName }.filter { it.isNotBlank() }
@@ -261,14 +285,14 @@ data class ScoringUiState(
         val set = mutableSetOf<String>()
         if (current.isNotBlank()) set.add(current)
         set.addAll(fromBalls)
-        set.addAll(bowlingSquadPlayerNames)
+        set.addAll(bowlingNames)
         // req #1: "the dropdown just like we have for Squad" even when this match has no
         // saved squad linked — fall back to every name ever typed anywhere in the app so a
         // name only has to be typed once, ever. Only when there's genuinely no squad linked
         // to the bowling side, though — otherwise every name ever typed across every match/
         // squad in the whole app leaked into a squad-linked match's own bowler picker (bug:
         // picking Squad 3 + Squad 4 for a match still offered Squad 1/2's players too).
-        if (inn?.bowlingSquadId == null) set.addAll(recentPlayerNames)
+        if (anyBowler) set.addAll(recentPlayerNames)
         // req #2: "the same bowler can't bowl the continuous overs" — once their over has
         // completed and the new over hasn't started yet (no ball bowled), they must not be
         // offered again for the very next over. While their own over is still IN progress,
@@ -292,12 +316,12 @@ data class ScoringUiState(
         val inn = currentInnings ?: return@lazy emptyList()
         val balls = selectedInningsBallEvents
         val names = linkedSetOf<String>()
-        names += bowlingSquadPlayerNames
+        names += bowlingNames
         names += inn.currentBowlerName
         balls.forEach { names += it.bowlerName; names += it.fielderName; names += it.fielder2Name }
         // Same "no saved squad" fallback as existingBowlers — minus this innings' batsmen.
-        if (inn.bowlingSquadId == null) {
-            val batting = outBatsmanNames + inn.strikerName + inn.nonStrikerName + battingSquadPlayerNames
+        if (anyBowler) {
+            val batting = outBatsmanNames + inn.strikerName + inn.nonStrikerName + battingNames
             names += recentPlayerNames.filter { it !in batting }
         }
         return@lazy names.filter { it.isNotBlank() }
@@ -321,8 +345,7 @@ data class ScoringUiState(
         // Bug fix: only fall back to the app-wide recent-names set when the batting side
         // has no squad actually linked — a linked squad's own roster shouldn't be diluted
         // with players from every other squad/match ever scored on this device.
-        val pool = battingSquadPlayerNames.toSet() +
-            (if (inn?.battingSquadId == null) recentPlayerNames else emptySet())
+        val pool = battingNames.toSet() + (if (anyBatter) recentPlayerNames else emptySet())
         return@lazy pool.filter { it !in onCrease && it !in outBatsmanNames }
     }
 
@@ -535,6 +558,7 @@ class ScoringViewModel(
         val myTeam = DeviceMatchRoleStore.getMyTeam(appContext, matchId)
         _uiState.value = _uiState.value.copy(myTeam = myTeam, myDeviceId = deviceId)
         refreshRecentPlayerNames()
+        refreshLineup()
         observeMatchData()
     }
 
@@ -751,6 +775,22 @@ class ScoringViewModel(
 
         /** Matches "Who's playing?" was already asked for since the app started. */
         val askedPlayers = mutableSetOf<Long>()
+    }
+
+    /** Reads who was chosen for this match: when it opens, and after "Who's playing?" was changed. */
+    fun refreshLineup() {
+        viewModelScope.launch {
+            val match = repository.getMatch(matchId) ?: return@launch
+            val key = TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName)
+            suspend fun read() = if (match.isTest) TestLineups.get(appContext, match.matchId) else MatchPlayersHub.cached()[key]
+            var lineup = read()
+            // Chosen on another phone (a shared match): this phone may not have it yet.
+            if (lineup == null && !match.isTest && !match.isCompleted) {
+                withTimeoutOrNull(8_000L) { runCatching { MatchPlayersHub.refresh() } }
+                lineup = read()
+            }
+            if (match.matchId == matchId) _uiState.value = _uiState.value.copy(lineup = lineup)
+        }
     }
 
     /** This match with its squads and player merges, for "Who played?". */

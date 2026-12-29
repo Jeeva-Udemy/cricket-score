@@ -35,7 +35,9 @@ object TeamHub {
         val mobile: String,
         val name: String,
         val role: TeamRole,
-        val addedBy: String
+        val addedBy: String,
+        /** Blank for members who logged in before emails were kept here, until they open the new version. */
+        val email: String = ""
     )
 
     // ---------------------------------------------------------------- members
@@ -45,20 +47,25 @@ object TeamHub {
         val doc = members().document(mobile).get().await()
         if (!doc.exists()) return null
         val role = TeamRole.parse(doc.getString("role")) ?: return null
-        return Member(mobile, doc.getString("name") ?: "", role, doc.getString("addedBy") ?: "")
+        return Member(mobile, doc.getString("name") ?: "", role, doc.getString("addedBy") ?: "", doc.getString("email") ?: "")
     }
 
     /**
      * Login: puts [mobile] in the team list as a User, unless it is already there — an existing
      * Manager / Admin / User keeps the role they have. Someone an Admin removed stays removed
      * (null) until an Admin or Manager adds them again. Returns the role now in force.
+     * [email] is kept with the member (blank = leave it), so "Existing User" brings it back.
      */
-    suspend fun registerMember(mobile: String, name: String): TeamRole? {
+    suspend fun registerMember(mobile: String, name: String, email: String): TeamRole? {
         val ref = members().document(mobile)
         val role = db().runTransaction { t ->
             val doc = t.get(ref)
             if (doc.exists()) {
-                if (doc.getString("name").isNullOrBlank()) t.set(ref, mapOf("name" to name), SetOptions.merge())
+                val changes = buildMap {
+                    if (doc.getString("name").isNullOrBlank()) put("name", name)
+                    if (email.isNotBlank() && doc.getString("email") != email) put("email", email)
+                }
+                if (changes.isNotEmpty()) t.set(ref, changes, SetOptions.merge())
                 doc.getString("role").orEmpty()
             } else {
                 t.set(
@@ -66,6 +73,7 @@ object TeamHub {
                     mapOf(
                         "mobile" to mobile,
                         "name" to name,
+                        "email" to email,
                         "role" to TeamRole.USER.name,
                         "addedBy" to "login",
                         "updatedAt" to FieldValue.serverTimestamp()

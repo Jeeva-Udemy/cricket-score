@@ -37,7 +37,10 @@ object PlayerDirectory {
             if (r.key !in players && !isPlaceholder(r.name)) players[r.key] = Player(r.key, r.name, r.team, null, null)
         }
 
-        profiles.sortedBy { it.updatedAtMs }.forEach { profile ->
+        // Two profiles of one combined player: the one that carries the chosen name goes last and wins.
+        profiles.sortedWith(
+            compareBy({ resolver.resolve(it.name, it.team).key == PlayerIdentity.key(it.name, it.team) }, { it.updatedAtMs })
+        ).forEach { profile ->
             val r = resolver.resolve(profile.name, profile.team)
             // No team filled in: use the only player with that name, if there is exactly one.
             val key = if (r.key in players || profile.team.isNotBlank()) r.key
@@ -45,7 +48,11 @@ object PlayerDirectory {
                 .singleOrNull()?.key ?: r.key
             val existing = players[key]
             players[key] = Player(
-                key, profile.name, profile.team.ifBlank { existing?.team.orEmpty() }, profile, existing?.stats
+                key,
+                // After combining or renaming, the profile may still carry the old name.
+                if (r.wasMerged) r.name else profile.name,
+                if (r.wasMerged) r.team else profile.team.ifBlank { existing?.team.orEmpty() },
+                profile, existing?.stats
             )
         }
         return players.values.sortedWith(compareBy({ it.name.lowercase() }, { it.team.lowercase() }))

@@ -10,7 +10,12 @@ import com.example.cricketscorer.data.CricketRepository
 import com.example.cricketscorer.data.PlayerProfile
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.data.BackupDataScope
+import com.example.cricketscorer.data.PlayerMergeEntity
+import com.example.cricketscorer.data.RecentPlayersStore
+import com.example.cricketscorer.stats.NameFixer
 import com.example.cricketscorer.stats.PlayerDirectory
+import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerMatchLog
 import com.example.cricketscorer.sync.AllMatches
 import com.example.cricketscorer.sync.PlayerProfileHub
@@ -50,7 +55,9 @@ class PlayerProfilesViewModel(
         val message: String? = null,
         val refreshing: Boolean = false,
         /** The open player's matches, newest first. */
-        val matchLog: List<PlayerMatchLog.Entry> = emptyList()
+        val matchLog: List<PlayerMatchLog.Entry> = emptyList(),
+        /** The new name belongs to this other player already: ask whether they are one person. */
+        val sameAs: PlayerDirectory.Player? = null
     ) {
         val open: PlayerDirectory.Player? get() = players.firstOrNull { it.key == openKey }
         val canManage: Boolean get() = role == TeamRole.ADMIN || role == TeamRole.MANAGER
@@ -73,6 +80,10 @@ class PlayerProfilesViewModel(
     private var local: BackupSnapshot? = null
     private var pendingOpen: Pair<String, String>? = null
     private var listener: ListenerRegistration? = null
+    private val manager = TeamSyncManager(repository, appContext)
+
+    /** Whose page the form was opened from. A new name or team in the form renames this player. */
+    private var renaming: PlayerDirectory.Player? = null
 
     init {
         viewModelScope.launch {
@@ -159,6 +170,7 @@ class PlayerProfilesViewModel(
     fun startAdd() {
         val s = _state.value
         val me = UserProfileStore.get(appContext)
+        renaming = null
         // A User can only add themselves; Admin / Manager start with an empty form.
         _state.value = s.copy(
             editing = if (s.canManage) PlayerProfile() else PlayerProfile(name = me.name, ownerMobile = me.mobile)
@@ -168,8 +180,10 @@ class PlayerProfilesViewModel(
     fun startEdit(player: PlayerDirectory.Player) {
         val s = _state.value
         if (!s.canEdit(player)) return
+        renaming = player
         _state.value = s.copy(
-            editing = player.profile ?: PlayerProfile(
+            // The name everyone sees; the profile may still carry an older one.
+            editing = player.profile?.copy(name = player.name, team = player.team) ?: PlayerProfile(
                 name = player.name,
                 team = player.team,
                 ownerMobile = if (s.canManage) "" else s.myMobile
@@ -178,25 +192,80 @@ class PlayerProfilesViewModel(
     }
 
     fun cancelEdit() {
-        _state.value = _state.value.copy(editing = null)
+        renaming = null
+        _state.value = _state.value.copy(editing = null, sameAs = null)
     }
 
-    /** [newPhoto] = picture picked in this edit; [removePhoto] = delete the current one. */
-    fun save(edited: PlayerProfile, newPhoto: Uri?, removePhoto: Boolean) {
+    fun cancelSameAs() { _state.value = _state.value.copy(sameAs = null) }
+
+    /** What the player is called in the matches and saved teams: [PlayerDirectory.Player.key] taken apart
+     *  when the profile shows another spelling. */
+    private fun source(p: PlayerDirectory.Player): Pair<String, String> =
+        if (PlayerIdentity.key(p.name, p.team) == p.key) p.name to p.team
+        else p.key.substringBeforeLast('|') to p.key.substringAfterLast('|')
+
+    /**
+     * Everything saved under [from]'s name counts for [name] ([team]) from now on: matches of all
+     * phones, teams, and the web page. Without this, a renamed player shows up twice.
+     */
+    private suspend fun moveRecords(from: PlayerDirectory.Player, name: String, team: String) {
+        val (oldName, oldTeam) = source(from)
+        manager.linkPlayers(listOf(PlayerMergeEntity(fromName = oldName, fromTeam = oldTeam, toName = name, toTeam = team)))
+        if (PlayerIdentity.keyPart(oldTeam) == PlayerIdentity.keyPart(team)) {
+            val before = repository.getFullBackupSnapshot(BackupDataScope.SQUAD)
+            repository.applyNames(before, NameFixer.apply(before, listOf(NameFixer.Fix(oldTeam, oldName, name, System.currentTimeMillis()))))
+        }
+        if (PlayerIdentity.keyPart(oldName) != PlayerIdentity.keyPart(name)) RecentPlayersStore.removeNames(appContext, listOf(oldName))
+        RecentPlayersStore.addName(appContext, name)
+        manager.syncMergesNow()
+    }
+
+    /** Admin / Manager: the open player and [other] are one person. [other]'s name, team and profile stay. */
+    fun combineOpenWith(other: PlayerDirectory.Player) {
+        val from = _state.value.open ?: return
+        if (!_state.value.canManage || other.key == from.key) return
+        viewModelScope.launch {
+            val profile = from.profile
+            if (profile != null && other.profile == null)
+                withTimeoutOrNull(20_000L) { runCatching { PlayerProfileHub.rename(profile.id, other.name, other.team) } }
+            moveRecords(from, other.name, other.team)
+            _state.value = _state.value.copy(message = "${from.name} is combined with ${other.name}.")
+            open(other.key)
+        }
+    }
+
+    /** [newPhoto] = picture picked in this edit; [removePhoto] = delete the current one. [samePerson] =
+     *  yes to the question of [UiState.sameAs]. */
+    fun save(edited: PlayerProfile, newPhoto: Uri?, removePhoto: Boolean, samePerson: Boolean = false) {
         val s = _state.value
         if (s.saving) return
+        val from = renaming
         val profile = edited.copy(
             name = edited.name.trim(),
-            team = edited.team.trim(),
+            // A known player always keeps a team: it says which matches are theirs.
+            team = edited.team.trim().ifBlank { from?.team.orEmpty() },
             ownerMobile = if (s.canManage) UserProfileStore.normalizeMobile(edited.ownerMobile) else s.myMobile,
             updatedBy = UserProfileStore.get(appContext).name
         )
-        val key = PlayerDirectory.keyOf(local, profile.name, profile.team)
-        if (profiles.any { it.id != profile.id && PlayerDirectory.keyOf(local, it.name, it.team) == key }) {
+        val renamed = from != null && (PlayerIdentity.clean(profile.name) != PlayerIdentity.clean(from.name) ||
+            PlayerIdentity.keyPart(profile.team) != PlayerIdentity.keyPart(from.team))
+        val meant = PlayerDirectory.keyOf(local, profile.name, profile.team)
+        val other = if (from == null || !renamed || meant == from.key) null else s.players.firstOrNull { it.key == meant }
+        if (from != null && other != null) {
+            when {
+                !s.canManage -> _state.value = s.copy(message = "There already is a ${other.name} in ${other.team}. Ask an Admin or Manager to combine you two.")
+                !samePerson -> _state.value = s.copy(sameAs = other)
+                // Has a profile of their own: that one stays.
+                other.profile != null -> { cancelEdit(); combineOpenWith(other) }
+            }
+            if (!s.canManage || !samePerson || other.profile != null) return
+        }
+        val key = if (renamed) PlayerIdentity.key(profile.name, profile.team) else meant
+        if (from == null && profiles.any { PlayerDirectory.keyOf(local, it.name, it.team) == key }) {
             _state.value = s.copy(message = "${profile.name} (${profile.team.ifBlank { "no team" }}) already has a profile.")
             return
         }
-        _state.value = s.copy(saving = true)
+        _state.value = s.copy(saving = true, sameAs = null)
         viewModelScope.launch {
             val photo = when {
                 newPhoto != null -> withContext(Dispatchers.IO) {
@@ -211,6 +280,7 @@ class PlayerProfilesViewModel(
             // Offline, Firestore keeps the change and uploads it later, but never "finishes":
             // stop waiting after a while instead of spinning forever.
             val result = withTimeoutOrNull(20_000L) { runCatching { PlayerProfileHub.save(profile, photo) } }
+            if (from != null && renamed && result?.isFailure != true) moveRecords(from, PlayerIdentity.clean(profile.name), PlayerIdentity.clean(profile.team))
             _state.value = _state.value.copy(
                 saving = false,
                 editing = if (result?.isFailure == true) _state.value.editing else null,
@@ -220,7 +290,10 @@ class PlayerProfilesViewModel(
                     else -> describeCloudError(result.exceptionOrNull()!!)
                 }
             )
-            if (result?.isFailure != true) open(key)
+            if (result?.isFailure != true) {
+                renaming = null
+                open(key)
+            }
         }
     }
 

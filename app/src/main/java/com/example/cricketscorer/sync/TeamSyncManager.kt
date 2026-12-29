@@ -11,7 +11,12 @@ import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.data.TeamRole
 import com.example.cricketscorer.data.UserProfileStore
+import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.stats.MergeBook
+import com.example.cricketscorer.stats.NameFixer
+import com.example.cricketscorer.stats.PlayerIdentity
+import com.example.cricketscorer.stats.PlayerMergeResolver
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,16 +68,18 @@ class TeamSyncManager(
 
     /**
      * Makes sure the logged-in number is in the team list (as User if it's new — see
-     * [TeamHub.registerMember]). Done once per number; retried on the next app open when the
+     * [TeamHub.registerMember]). Done once per number and email; retried on the next app open when the
      * phone was offline at login.
      */
     suspend fun registerIfNeeded() {
         val profile = UserProfileStore.get(context)
         if (!UserProfileStore.isLoggedIn(context)) return
-        if (UserProfileStore.registeredMobile(context) == profile.mobile) return
-        val role = TeamHub.registerMember(profile.mobile, profile.name)
+        // Phones that registered before emails were kept in the team list send theirs once.
+        val emailKnown = profile.email.isBlank() || UserProfileStore.registeredEmail(context) == profile.email
+        if (UserProfileStore.registeredMobile(context) == profile.mobile && emailKnown) return
+        val role = TeamHub.registerMember(profile.mobile, profile.name, profile.email)
         UserProfileStore.setCachedRole(context, role)
-        UserProfileStore.setRegisteredMobile(context, profile.mobile)
+        UserProfileStore.setRegistered(context, profile.mobile, profile.email)
     }
 
     /**
@@ -165,6 +172,7 @@ class TeamSyncManager(
         val published = if (role.canPublish) publishChanged() else 0
         val result = pull(fullPull).copy(published = published)
         runCatching { syncMerges(role) }
+        runCatching { applyNameFixes(always = result.downloaded > 0) }
         return result
     }
 
@@ -185,10 +193,101 @@ class TeamSyncManager(
             val (remove, add) = MergeBook.changes(local, shared.merges)
             repository.deletePlayerMerges(remove)
             if (add.isNotEmpty()) repository.addPlayerMerges(add)
-            if (role.canPublish) {
-                val left = PlayerMergeHub.parseReverts(UserProfileStore.pendingReverts(context)) - pending.toSet()
-                UserProfileStore.setPendingReverts(context, revertsJson(left))
+            val left = PlayerMergeHub.parseReverts(UserProfileStore.pendingReverts(context)) - pending.toSet()
+            UserProfileStore.setPendingReverts(context, revertsJson(left))
+        }
+    }
+
+    /**
+     * Saves "from is to" for players: combined names, a renamed player, a guest from another team.
+     * If "to" was itself combined into someone before (a rename taken back), that is undone first,
+     * otherwise the two would point at each other. Follow with [syncMergesNow].
+     */
+    suspend fun linkPlayers(rows: List<PlayerMergeEntity>): List<Long> {
+        if (rows.isEmpty()) return emptyList()
+        val targets = rows.map { PlayerIdentity.key(it.toName, it.toTeam) }.toSet()
+        val back = repository.getPlayerMerges().filter {
+            val source = PlayerIdentity.key(it.fromName, it.fromTeam)
+            source in targets && source != PlayerIdentity.key(it.toName, it.toTeam)
+        }
+        if (back.isNotEmpty()) revertMerges(back.map { it.mergeId })
+        // Later than any revert made just now, so the same link can be made again.
+        val at = System.currentTimeMillis() + 1
+        return repository.addPlayerMerges(rows.map { it.copy(mergeId = 0, createdAt = at) })
+    }
+
+    // ---------- "Update names in all matches" ----------
+
+    /**
+     * Corrects the names in this phone's own matches and teams with the shared list. [always] =
+     * also when the list hasn't changed, because older matches may just have come in.
+     */
+    suspend fun applyNameFixes(always: Boolean = false) {
+        val book = NameFixHub.read()
+        if (book.fixes.isEmpty()) return
+        val isNew = UserProfileStore.appliedNameFixes(context) != book.version
+        if (!isNew && !always) return
+        nameLock.withLock {
+            val before = repository.getFullBackupSnapshot()
+            repository.applyNames(before, withContext(Dispatchers.Default) { NameFixer.apply(before, book.fixes) })
+            if (isNew) {
+                val right = book.fixes.map { it.to }
+                RecentPlayersStore.removeNames(context, book.fixes.map { it.from } - right.toSet())
+                RecentPlayersStore.addNames(context, right)
             }
+            UserProfileStore.setAppliedNameFixes(context, book.version)
+        }
+    }
+
+    /** How many of the matches got the new names, and why it stopped, if it did. */
+    data class NamesResult(val updated: Int, val left: Int, val error: Throwable? = null)
+
+    /**
+     * Admin: writes the chosen names into every copy of every match. Goes on when the screen is
+     * closed. Matches that couldn't be reached are remembered and done the next time.
+     */
+    suspend fun updateNames(items: List<NameFixer.Item>, onProgress: (done: Int, of: Int) -> Unit): NamesResult = scope.async {
+        var updated = 0
+        val error = runCatching {
+            check(effectiveRole() == TeamRole.ADMIN) { "Only an Admin can do this." }
+            val matches = AllMatches.snapshot(repository, context).matches
+            val keyById = matches.associate { it.matchId to TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+            linkPlayers(items.mapNotNull { it.link })
+            syncMerges(TeamRole.ADMIN)
+            val book = NameFixHub.add(items.map { it.fix })
+            var left = UserProfileStore.pendingNameFixes(context) + items.flatMap { it.matches }.mapNotNull { keyById[it] }
+            UserProfileStore.setPendingNameFixes(context, left)
+
+            val all = left.toList()
+            val deviceId = CloudDeviceIdStore.getDeviceId(context)
+            all.forEachIndexed { i, key ->
+                onProgress(i, all.size)
+                val done = withTimeoutOrNull(30_000L) { runCatching { NameFixHub.rewriteMatch(key, book.fixes, deviceId) }.isSuccess } ?: false
+                if (done) {
+                    updated++
+                    left = left - key
+                    UserProfileStore.setPendingNameFixes(context, left)
+                }
+            }
+            onProgress(all.size, all.size)
+            NameFixHub.rewriteSquads(book.fixes)
+            NameFixHub.rewriteLineups(book.fixes, matches.associateBy { keyById.getValue(it.matchId) })
+            renameProfiles(items)
+            applyNameFixes(always = true)
+            AllMatches.refresh(repository, context, force = true)
+        }.exceptionOrNull()
+        NamesResult(updated, UserProfileStore.pendingNameFixes(context).size, error)
+    }.await()
+
+    /** A profile that still carries the old name gets the new one, unless that player has a profile already. */
+    private suspend fun renameProfiles(items: List<NameFixer.Item>) {
+        val resolver = PlayerMergeResolver(repository.getPlayerMerges())
+        val old = items.map { it.id }.toSet()
+        val profiles = PlayerProfileHub.all()
+        profiles.filter { PlayerIdentity.key(it.name, it.team) in old }.forEach { p ->
+            val person = resolver.resolve(p.name, p.team)
+            if (profiles.none { it.id != p.id && PlayerIdentity.key(it.name, it.team) == person.key })
+                PlayerProfileHub.rename(p.id, person.name, person.team)
         }
     }
 
@@ -339,6 +438,7 @@ class TeamSyncManager(
         private val publishLock = Mutex()
         private val archiveLock = Mutex()
         private val mergeLock = Mutex()
+        private val nameLock = Mutex()
         private val lastArchived = ConcurrentHashMap<Long, Long>()
         private const val ARCHIVE_EVERY_MS = 2 * 60_000L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

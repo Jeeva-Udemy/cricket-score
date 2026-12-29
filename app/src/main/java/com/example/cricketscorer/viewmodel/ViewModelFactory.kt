@@ -39,6 +39,8 @@ class ViewModelFactory(
                 AdminMatchesViewModel(repository, appContext) as T
             modelClass.isAssignableFrom(PlayerProfilesViewModel::class.java) ->
                 PlayerProfilesViewModel(repository, appContext) as T
+            modelClass.isAssignableFrom(NameFixViewModel::class.java) ->
+                NameFixViewModel(repository, appContext) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

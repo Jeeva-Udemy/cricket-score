@@ -31,8 +31,8 @@ object AppSettingsBackup {
         "recent_players" to emptySet(),
         "cloud_device_id" to emptySet(),
         "user_profile" to setOf("root_admin_session", "last_team_sync", "published_fingerprints",
-            "archived_fingerprints", "registered_mobile", "last_cloud_collect_v2",
-            "pending_merge_reverts")
+            "archived_fingerprints", "registered_mobile", "registered_email", "last_cloud_collect_v2",
+            "pending_merge_reverts", "applied_name_fixes", "pending_name_fixes")
     )
 
     fun export(context: Context): String {

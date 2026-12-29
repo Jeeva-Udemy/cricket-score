@@ -75,25 +75,27 @@ object UserProfileStore {
         it.name.isNotBlank() && isValidMobile(it.mobile) && (isValidEmail(it.email) || prefs(c).getBoolean(KEY_RETURNING, false))
     }
 
-    /** Someone already in the team logs in on a new phone with only their number. Their email was
-     *  given the first time, so it isn't asked again. */
-    fun saveReturning(c: Context, name: String, mobile: String) {
-        save(c, name, mobile, "")
+    /** Someone already in the team logs in on a new phone with only their number; name and email
+     *  come from the team list. */
+    fun saveReturning(c: Context, name: String, mobile: String, email: String) {
+        save(c, name, mobile, email)
         prefs(c).edit().putBoolean(KEY_RETURNING, true).apply()
-        setRegisteredMobile(c, normalizeMobile(mobile))
     }
 
     /** The mobile number this phone has already registered in the team list (see
      *  TeamHub.registerMember). Different from the profile's number = still to be registered. */
     fun registeredMobile(c: Context): String = prefs(c).getString("registered_mobile", "") ?: ""
-    fun setRegisteredMobile(c: Context, mobile: String) =
-        prefs(c).edit().putString("registered_mobile", mobile).apply()
+    /** The email that went to the team list with it. */
+    fun registeredEmail(c: Context): String = prefs(c).getString("registered_email", "") ?: ""
+    fun setRegistered(c: Context, mobile: String, email: String) =
+        prefs(c).edit().putString("registered_mobile", mobile).putString("registered_email", email).apply()
 
     /** Log out: forgets who was using this phone. Matches, teams and settings stay. */
     fun logout(c: Context) {
         prefs(c).edit()
             .remove(KEY_NAME).remove(KEY_MOBILE).remove(KEY_EMAIL).remove(KEY_ONBOARDED)
-            .remove(KEY_ADMIN_SESSION).remove(KEY_RETURNING).remove("cached_role").remove("registered_mobile")
+            .remove(KEY_ADMIN_SESSION).remove(KEY_RETURNING).remove("cached_role")
+            .remove("registered_mobile").remove("registered_email")
             // The next person gets everything the team shared, not only what's new since now.
             .remove(KEY_LAST_TEAM_SYNC)
             .apply()
@@ -135,6 +137,14 @@ object UserProfileStore {
     fun pendingReverts(c: Context): String = prefs(c).getString("pending_merge_reverts", "") ?: ""
     fun setPendingReverts(c: Context, json: String) =
         prefs(c).edit().putString("pending_merge_reverts", json).apply()
+
+    /** Version of the shared name corrections this phone has applied (see sync/NameFixHub). */
+    fun appliedNameFixes(c: Context): Long = prefs(c).getLong("applied_name_fixes", 0L)
+    fun setAppliedNameFixes(c: Context, version: Long) = prefs(c).edit().putLong("applied_name_fixes", version).apply()
+
+    /** Admin: match keys whose cloud copies still have to get the corrected names. */
+    fun pendingNameFixes(c: Context): Set<String> = prefs(c).getStringSet("pending_name_fixes", emptySet())?.toSet() ?: emptySet()
+    fun setPendingNameFixes(c: Context, keys: Set<String>) = prefs(c).edit().putStringSet("pending_name_fixes", keys).apply()
 
     /** Same idea for the Admin archive of every match (see sync/MatchArchive). */
     fun archivedFingerprints(c: Context): Map<String, String> =

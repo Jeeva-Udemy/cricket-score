@@ -62,6 +62,10 @@ class PlayerStatsViewModel(
     private val _canMerge = MutableStateFlow(false)
     val canMerge: StateFlow<Boolean> = _canMerge.asStateFlow()
 
+    /** "Update names in all matches" is for the Admin alone. */
+    private val _isAdmin = MutableStateFlow(false)
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -86,6 +90,7 @@ class PlayerStatsViewModel(
         viewModelScope.launch {
             val role = TeamSyncManager(repository, appContext).effectiveRole()
             _canMerge.value = role == TeamRole.ADMIN || role == TeamRole.MANAGER
+            _isAdmin.value = role == TeamRole.ADMIN
         }
         viewModelScope.launch {
             repository.observePlayerMerges().collect { merges ->
@@ -157,7 +162,7 @@ class PlayerStatsViewModel(
             )
         }
         viewModelScope.launch {
-            val newIds = repository.addPlayerMerges(rows)
+            val newIds = TeamSyncManager(repository, appContext).linkPlayers(rows)
             // Stop the misspelt names being offered in the batsman/bowler dropdowns again.
             val misspelt = selected.flatMap { it.mergedNames + it.playerName }
                 .filter { PlayerIdentity.keyPart(it) != PlayerIdentity.keyPart(name) }

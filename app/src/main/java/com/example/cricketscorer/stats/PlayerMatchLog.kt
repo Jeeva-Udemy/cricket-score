@@ -14,7 +14,9 @@ object PlayerMatchLog {
         val batting: String,
         /** "2/15 (3.0)", or blank when they didn't bowl. */
         val bowling: String,
-        val fielding: String
+        val fielding: String,
+        /** The team they played for when it wasn't their own; else blank. */
+        val guestFor: String = ""
     )
 
     fun build(snapshot: BackupSnapshot, playerKey: String): List<Entry> {
@@ -39,7 +41,10 @@ object PlayerMatchLog {
                     f.catches.takeIf { it > 0 }?.let { "$it ct" },
                     f.stumpings.takeIf { it > 0 }?.let { "$it st" },
                     f.runOuts.takeIf { it > 0 }?.let { "$it run out" }
-                ).joinToString(", ")
+                ).joinToString(", "),
+                // Own team first, then the one in the match (see computePlayerStats).
+                guestFor = if (PlayerIdentity.keyPart(s.team) in listOf(m.teamAName, m.teamBName).map { PlayerIdentity.keyPart(it) } && s.teams.size < 2) ""
+                else s.teams.lastOrNull { PlayerIdentity.keyPart(it) != PlayerIdentity.keyPart(s.team) }.orEmpty()
             )
         }
     }

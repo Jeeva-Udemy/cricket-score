@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +49,7 @@ import com.example.cricketscorer.viewmodel.SquadViewModel
 
 /** Teams tab: saved teams and their players. Tap a team to open it, tap a player to change them. */
 @Composable
-fun SquadScreen(viewModel: SquadViewModel) {
+fun SquadScreen(viewModel: SquadViewModel, onPickPlayers: () -> Unit, onAllPlayers: () -> Unit) {
     val teams by viewModel.squads.collectAsState()
     val playersByTeam by viewModel.playersBySquad.collectAsState()
     var openId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -61,6 +62,10 @@ fun SquadScreen(viewModel: SquadViewModel) {
         ScreenBar("Teams", onBack = null, actions = {
             IconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, contentDescription = "New team") }
         })
+        Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onPickPlayers, modifier = Modifier.weight(1.4f).heightIn(min = 48.dp)) { Text("Choose players and start") }
+            OutlinedButton(onClick = onAllPlayers, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("All players") }
+        }
         if (teams.isEmpty()) EmptyState(
             Icons.Default.Groups, "No teams yet", "Save a team and its players once, then pick them in every match.",
             action = "New team", onAction = { adding = true }

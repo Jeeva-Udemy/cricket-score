@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +49,9 @@ fun AllPhonesMatches(viewModel: AdminMatchesViewModel, onOpen: (matchKey: String
                 .any { q in it.lowercase() }
         }
     }
-    val byDay = remember(shown) { shown.groupBy { dayOf(it.createdAt) } }
+    val byDay = remember(shown) { shown.groupBy { dayOf(it.createdAt) }.toList() }
+    // Like This phone: the newest day starts open, all others closed. A search opens what it finds.
+    var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -86,9 +89,14 @@ fun AllPhonesMatches(viewModel: AdminMatchesViewModel, onOpen: (matchKey: String
                 if (shown.isEmpty()) item(key = "empty") {
                     QuietText(if (state.matches.isEmpty()) "Nothing here yet. Pull down to look again." else "No match fits that search.")
                 }
-                byDay.forEach { (day, matches) ->
-                    item(key = "day_$day") { Text(day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                    items(matches, key = { it.key }) { entry ->
+                byDay.forEachIndexed { index, (day, matches) ->
+                    val open = search.isNotBlank() || ((index == 0) != (day in toggled))
+                    item(key = "day_$day", contentType = "day") {
+                        DayHeader(matches.first().createdAt, matches.size, open) {
+                            if (search.isBlank()) toggled = if (day in toggled) toggled - day else toggled + day
+                        }
+                    }
+                    if (open) items(matches, key = { it.key }, contentType = { "match" }) { entry ->
                         ArchivedMatchCard(
                             entry, onOpen = { onOpen(entry.key) }, menu = buildList {
                                 if (state.progress == null) add(MenuAction("Save to this phone") { viewModel.saveToThisPhone(listOf(entry)) })

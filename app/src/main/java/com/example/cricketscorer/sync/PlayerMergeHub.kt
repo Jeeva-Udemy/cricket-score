@@ -22,17 +22,22 @@ object PlayerMergeHub {
 
     suspend fun isStarted(): Boolean = ref().get(Source.SERVER).await().exists()
 
-    /** Brings the shared list up to date (Admin / Manager only) and returns it; null = there is none. */
+    /**
+     * Brings the shared list up to date and returns it; null = there is none. Only an Admin / Manager
+     * ([canMerge]) starts the list. Anyone may add to it: choosing a guest for a match, or renaming
+     * their own profile, is for everyone.
+     */
     suspend fun sync(
         local: List<PlayerMergeEntity>, reverts: List<MergeBook.Revert>, canMerge: Boolean
     ): MergeBook.Shared? {
         if (!canMerge) {
             val shared = read(ref().get(Source.SERVER).await()) ?: return null
-            return MergeBook.combine(local, emptyList(), shared, false, System.currentTimeMillis())
+            val result = MergeBook.combine(local, reverts, shared, false, System.currentTimeMillis())
+            if (sameContent(shared, result)) return result
         }
-        return FirebaseFirestore.getInstance().runTransaction { t ->
+        return FirebaseFirestore.getInstance().runTransaction<MergeBook.Shared> { t ->
             val shared = read(t.get(ref()))
-            val result = MergeBook.combine(local, reverts, shared, true, System.currentTimeMillis())
+            val result = MergeBook.combine(local, reverts, shared, canMerge, System.currentTimeMillis())
             if (shared == null || !sameContent(shared, result)) {
                 t.set(
                     ref(),

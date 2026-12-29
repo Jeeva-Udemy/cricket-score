@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -47,7 +48,8 @@ fun RankingsScreen(
     viewModel: PlayerStatsViewModel,
     onOpenPlayer: (name: String, team: String) -> Unit,
     onOpenProfiles: () -> Unit,
-    onOpenDashboard: () -> Unit
+    onOpenDashboard: () -> Unit,
+    onUpdateNames: () -> Unit
 ) {
     val players by viewModel.players.collectAsState()
     val loading by viewModel.isLoading.collectAsState()
@@ -74,7 +76,7 @@ fun RankingsScreen(
     }
     val everyone = remember(players, search) { players.filter { found(it) }.sortedBy { it.playerName.lowercase() } }
 
-    PlayerMergeScaffold(title = "Stats", viewModel = viewModel) {
+    PlayerMergeScaffold(title = "Stats", viewModel = viewModel, onUpdateNames = onUpdateNames) {
         Column(Modifier.fillMaxSize()) {
             if (!mergeMode) Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onOpenDashboard, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Team dashboard") }
@@ -105,15 +107,17 @@ fun RankingsScreen(
                         if (list.isEmpty()) item(key = "none") { QuietText("Nobody fits this choice.", Modifier.padding(vertical = 12.dp)) }
                         itemsIndexed(list, key = { _, p -> p.playerKey }) { index, player ->
                             val rank = if (page < 2) index + 1 else null
+                            // A search is no ranking, and ticking names needs the plain cards.
+                            val medal = if (rank != null && search.isBlank() && !mergeMode) Medal.of(rank) else null
                             SelectablePlayerCard(
                                 player, mergeMode, player.playerKey in selected, onToggle = { viewModel.toggleSelection(it) },
                                 onRevert = if (canMerge && merges.isNotEmpty() && viewModel.isMergedPlayer(player)) ({ viewModel.revertPlayer(player) }) else null,
                                 onOpen = { onOpenPlayer(player.playerName, player.team) },
-                                top = rank == 1 && search.isBlank() && !mergeMode
+                                medal = medal
                             ) { quiet ->
                                 when (page) {
-                                    0 -> StatLine(rank, player, quiet, "${player.batting.runs}", "runs", battingFigures(player))
-                                    1 -> StatLine(rank, player, quiet, "${player.bowling.wickets}", "wickets", bowlingFigures(player))
+                                    0 -> StatLine(rank, player, quiet, "${player.batting.runs}", "runs", battingFigures(player), medal)
+                                    1 -> StatLine(rank, player, quiet, "${player.bowling.wickets}", "wickets", bowlingFigures(player), medal)
                                     else -> StatLine(null, player, quiet, "${player.matches}", if (player.matches == 1) "match" else "matches", allFigures(player))
                                 }
                             }
@@ -144,17 +148,25 @@ private fun allFigures(p: PlayerCareerStats): List<Pair<String, String>> = listO
     "Econ" to one(p.bowling.economy), "Catches" to "${p.fielding.catches}"
 )
 
-/** Rank, name, the number that counts, and the small figures below. */
+/** Rank (or room for the medal), name, the number that counts, and the small figures below. */
 @Composable
 private fun StatLine(
     rank: Int?, player: PlayerCareerStats, quiet: androidx.compose.ui.graphics.Color,
-    value: String, unit: String, figures: List<Pair<String, String>>
+    value: String, unit: String, figures: List<Pair<String, String>>, medal: Medal? = null
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (rank != null) Text("$rank", Modifier.width(34.dp), style = MaterialTheme.typography.headlineSmall, color = quiet)
+        Row(Modifier.heightIn(min = if (medal != null) MedalHeight else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (medal != null) Spacer(Modifier.width(MedalSpace))
+            else if (rank != null) Text("$rank", Modifier.width(34.dp), style = MaterialTheme.typography.headlineSmall, color = quiet)
             Column(Modifier.weight(1f)) {
-                Text(player.playerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        player.playerName, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    // Only beside a short name: the name itself must never be cut off for them.
+                    if (medal == Medal.GOLD && player.playerName.length <= 12) GoldStars()
+                }
                 if (player.teams.isNotEmpty()) Text(player.teams.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (player.mergedNames.isNotEmpty()) Text(
                     "Also: " + player.mergedNames.sorted().joinToString(", "), style = MaterialTheme.typography.labelSmall, color = quiet

@@ -102,7 +102,7 @@ fun MatchHistoryScreen(
             .map { (key, list) -> DayGroup(key, list.sortedByDescending { it.createdAt }) }
     }
     // Days that were tapped: the newest one starts open, all others closed.
-    var toggled by remember(day) { mutableStateOf(emptySet<String>()) }
+    var toggled by rememberSaveable(day) { mutableStateOf(emptyList<String>()) }
     fun isOpen(index: Int, key: String) = day != null || ((index == 0) != (key in toggled))
 
     Column(Modifier.fillMaxSize()) {
@@ -212,8 +212,9 @@ internal const val DELETE_TEST_TEXT = "It is removed from this phone and from th
 
 private class DayGroup(val key: String, val matches: List<MatchEntity>)
 
+/** One day of the match lists (This phone and All phones); a tap opens or closes it. */
 @Composable
-private fun DayHeader(millis: Long, count: Int, open: Boolean, onClick: () -> Unit) {
+internal fun DayHeader(millis: Long, count: Int, open: Boolean, onClick: () -> Unit) {
     val weekday = remember(millis) { SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(millis)) }
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 4.dp),

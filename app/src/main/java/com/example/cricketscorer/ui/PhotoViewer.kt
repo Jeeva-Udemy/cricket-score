@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -190,7 +189,7 @@ internal fun PhotoCircle(bitmap: ImageBitmap?, name: String, size: Dp) {
             bitmap = bitmap,
             contentDescription = "Photo of $name",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(CircleShape)
+            modifier = Modifier.profileRing(size)
         )
     } else {
         Initials(name, size.value.toInt())

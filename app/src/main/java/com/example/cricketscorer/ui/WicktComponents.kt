@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -477,11 +479,19 @@ internal fun WhatsAppButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
     ) { Text("Send on WhatsApp", fontWeight = FontWeight.Bold, maxLines = 1) }
 }
 
+/** The ring around every person's picture or initials, with a small gap so a dark photo doesn't
+ *  hide it. [size] is the outside of the ring. */
+@Composable
+internal fun Modifier.profileRing(size: Dp): Modifier {
+    val line = if (size >= 100.dp) 3.dp else 2.dp
+    return this.size(size).border(line, MaterialTheme.colorScheme.primary, CircleShape).padding(line + 2.dp).clip(CircleShape)
+}
+
 /** Initials in a circle, for people without a photo. */
 @Composable
 internal fun Initials(name: String, size: Int = 40) {
     Box(
-        Modifier.size(size.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+        Modifier.profileRing(size.dp).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
         Text(

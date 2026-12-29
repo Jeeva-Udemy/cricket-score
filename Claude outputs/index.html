@@ -135,7 +135,26 @@ th{color:var(--mut);font-weight:700;font-size:13px}
 #rankT .hl{font-weight:900;color:var(--ink)}
 #rankT th.hl{color:var(--acc)}
 .rk{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;font-weight:700;font-size:13px}
-.rk.r1{background:var(--amber);color:#1b1b1b}
+
+/* first three players: gold, silver and bronze. Same drawing as the app's ui/MedalCard.kt. */
+#rankTop{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin-bottom:16px}
+#rankTop:empty{display:none}
+.mdl{position:relative;color:var(--ik);filter:drop-shadow(0 4px 8px rgba(21,38,37,.18))}
+.mdl.g{--d:#b98a1e;--m:#dcb140;--l:#fbeb9e;--ik:#2e2100;--q:#4a3700}
+.mdl.s{--d:#9da5aa;--m:#c3c9cd;--l:#f4f6f7;--ik:#1b2326;--q:#333d42}
+.mdl.b{--d:#c17d4f;--m:#d39568;--l:#f3cba9;--ik:#2c1403;--q:#451f07}
+.mdl .in{position:relative;height:100%;overflow:hidden;border-radius:var(--r);padding:12px 14px;border:2px solid var(--d);background:linear-gradient(112deg,var(--m) 0%,var(--l) 30%,var(--m) 48%,var(--l) 66%,var(--m) 100%)}
+.mdl .in:before{content:"";position:absolute;inset:3px;border:1px solid var(--l);border-radius:11px;pointer-events:none}
+.mdl.g .in:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(45deg,transparent 14px,#9a6f10 14px 15px,#e9c85c 15px 23px,#9a6f10 23px 24px,transparent 24px) left bottom/50% 100% no-repeat,linear-gradient(225deg,transparent 14px,#9a6f10 14px 15px,#e9c85c 15px 23px,#9a6f10 23px 24px,transparent 24px) right top/50% 100% no-repeat}
+.mdl .hd{position:relative;z-index:1;display:flex;align-items:center;gap:8px;min-height:76px;padding-left:54px}
+.mdl .md{position:absolute;left:-6px;top:-13px;width:52px;height:84px}
+.mdl .nm{flex:1;min-width:0;overflow-wrap:anywhere}.mdl .nm b{font-size:18px;margin-right:8px}
+.mdl .nm small{display:block;color:var(--q);font-size:13px;line-height:1.35}
+.mdl .st{display:inline-block;width:76px;height:16px;vertical-align:-1px}
+.mdl .v{text-align:right;color:var(--q);font-size:13px}.mdl .v .num{display:block;font-size:42px;line-height:1;color:var(--ik)}
+.mdl .fg{position:relative;z-index:1;display:grid;grid-template-columns:repeat(var(--n),1fr);gap:8px 2px;margin-top:10px;text-align:center}
+.mdl .fg b{display:block;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}.mdl .fg small{color:var(--q);font-size:12px}
+.mdl .cf{position:absolute;pointer-events:none}
 
 #mBody td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:110px}
 #mBody th,#mBody td{padding:8px 6px}
@@ -153,7 +172,7 @@ input[type=search],input[type=date]{font:inherit;min-height:44px;padding:9px 12p
 /* match page */
 .top h1{min-width:0;overflow-wrap:anywhere}
 .top .end{display:flex;align-items:center;gap:12px}
-.app{display:inline-flex;align-items:center;gap:8px}
+.app{white-space:nowrap;display:inline-flex;align-items:center;gap:8px}
 .app svg,.back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 a.btn.go{background:var(--acc);color:#fff;border-color:var(--acc)}
@@ -249,6 +268,7 @@ main{padding:28px 32px}}
 <span class="seg"><button data-s="r" aria-pressed="true">Batting</button><button data-s="w" aria-pressed="false">Bowling</button><button data-s="a" aria-pressed="false">All-rounders</button><button data-s="p" aria-pressed="false">Best Performance</button></span></div>
 <div id="rankNote" class="mut" style="display:none;color:var(--mut);font-size:13px;margin:0 2px 10px"></div>
 <div class="grid" id="rankRec" style="margin-bottom:14px"></div>
+<div id="rankTop"></div>
 <div class="card scroll" id="rankCard"><div class="sk" id="rankSk" style="height:220px"></div><table id="rankT"></table></div></section>
 <section id="match"><button class="btn back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button><div id="mHead"></div><div class="tabs" id="mInn" role="tablist" aria-label="Innings"></div><div class="tabs" id="mTab" role="tablist" aria-label="Details"></div><div id="mBody"></div></section>
 </main>
@@ -585,7 +605,7 @@ function followTests(){
 }
 onSnapshot(collection(db,"live_scores"),snap=>{
   liveDocs=snap.docs.map(liveRow);
-  $("#sync").textContent="Updated "+new Date().toLocaleTimeString();renderLive();
+  renderLive();
 },fail);
 setInterval(renderLive,30000);
 
@@ -926,6 +946,27 @@ function renderStats(){
   /* Players tab always covers every match */
   renderRank(dashDay?compute(matches):C);
 }
+/* the medal of place i (0 to 2); a drawing of 52 x 84 */
+const MEDALS=[["g","1","st","GOLD"],["s","2","nd","SILVER"],["b","3","rd","BRONZE"]];
+const star=(x,y,r,p,k)=>`<path d="M${Array.from({length:2*p},(_,i)=>{const a=Math.PI*(i/p-.5),q=i%2?r*k:r;return (x+q*Math.cos(a)).toFixed(1)+" "+(y+q*Math.sin(a)).toFixed(1)}).join("L")}Z"/>`;
+function medalSvg(i){
+  const [,n,th,name]=MEDALS[i],strap="M6 0H18L31 28L21 32Z",tail="M14 62L10 83L17 78L23 84L25 64Z",flip='transform="matrix(-1 0 0 1 52 0)"';
+  return `<svg class="md" viewBox="0 0 52 84" role="img" aria-label="${n}${th} place"><g fill="var(--m)" stroke="var(--q)" stroke-opacity=".55" stroke-width=".8" stroke-linejoin="round"><path d="${tail}"/><path d="${tail}" ${flip}/><path d="${strap}" ${flip}/><path d="${strap}"/></g>
+  <path d="M10 0L23.5 30.5M14 0L27 29.5" stroke="var(--l)" stroke-width="1.4"/><path d="M10 0L23.5 30.5M14 0L27 29.5" stroke="var(--l)" stroke-width="1.4" ${flip}/>
+  <g fill="var(--d)">${Array.from({length:18},(_,k)=>`<circle cx="${(26+19*Math.cos(k*Math.PI/9)).toFixed(1)}" cy="${(48+19*Math.sin(k*Math.PI/9)).toFixed(1)}" r="3.6"/>`).join("")}</g>
+  <circle cx="26" cy="48" r="19" fill="var(--m)"/><circle cx="26" cy="48" r="15.5" fill="var(--l)" stroke="var(--d)" stroke-width="1.2"/>
+  <text x="26" y="51" text-anchor="middle" fill="var(--ik)" font-family="Lato,sans-serif" font-weight="900" font-size="16">${n}<tspan font-size="8" dy="-5">${th}</tspan></text>
+  <rect x="4" y="56" width="44" height="12" rx="3" fill="var(--l)" stroke="var(--d)"/><text x="26" y="65" text-anchor="middle" fill="var(--ik)" font-family="Lato,sans-serif" font-weight="900" font-size="8.5">${name}</text></svg>`;
+}
+/* [left %, top %, turn, colour] of the paper bits around the gold card */
+const BITS=[[1,-3,20,0],[8,-4,70,1],[15,-3,-30,0],[80,-4,40,1],[88,-3,-20,0],[96,-4,60,0],[-2.5,18,50,1],[-2,44,-30,0],[-2.5,72,15,1],[100.5,24,-40,0],[100,50,30,1],[100.5,78,-10,0]];
+function medalCard(p,i,big,unit,figs){
+  const [c]=MEDALS[i],aka=p.aka.length?`<small>Also: ${esc(p.aka.join(", "))}</small>`:"",n=figs.length>6?Math.ceil(figs.length/2):figs.length;
+  return `<div class="mdl ${c}">${i===0?BITS.map(([x,y,t,k])=>`<i class="cf" style="left:${x}%;top:${y}%;width:8px;height:4px;border-radius:1px;background:${k?"#f0cf63":"#c79a2b"};transform:rotate(${t}deg)"></i>`).join(""):""}
+  <div class="in">${i===1?`<svg class="cf" style="right:6px;top:6px" width="34" height="26" fill="#fff" aria-hidden="true">${star(22,11,9,4,.2)+star(8,6,5,4,.2)}</svg><svg class="cf" style="left:6px;bottom:6px" width="26" height="34" fill="#fff" aria-hidden="true">${star(9,10,8,4,.2)+star(18,25,5,4,.2)}</svg>`:""}
+  <div class="hd">${medalSvg(i)}<div class="nm"><b>${esc(p.n)}</b>${i===0?`<svg class="st" viewBox="0 0 76 16" fill="#8a6208" aria-hidden="true">${star(6,10,4.5,5,.45)+star(21,9,6,5,.45)+star(38,8,8,5,.45)+star(55,9,6,5,.45)+star(70,10,4.5,5,.45)}</svg>`:""}<small>${esc(p.tl.join(", "))}</small>${aka}</div><div class="v"><span class="num">${big}</span>${unit}</div></div>
+  <div class="fg" style="--n:${n}">${figs.map(([l,v])=>`<div><b>${v}</b><small>${l}</small></div>`).join("")}</div></div></div>`;
+}
 function renderRank(C=compute()){
   const {P,recs}=C;
   const sk=$("#rankSk");if(sk)sk.remove();
@@ -950,7 +991,11 @@ function renderRank(C=compute()){
   const hsCard=`<div class="card"><h3>Highest individual score</h3>${recs.map(t=>recRow(t,t.hi,e=>e.r+(e.no?"*":"")+' <small style="font:700 14px Lato;color:var(--mut)">('+e.b+'b)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
   const bsCard=`<div class="card"><h3>Best bowling spell</h3>${recs.map(t=>recRow(t,t.bs,e=>e.w+"/"+e.r+' <small style="font:700 14px Lato;color:var(--mut)">('+overs(e.bb)+' ov)</small>')).join("")||'<div class="empty">No data yet.</div>'}</div>`;
   $("#rankRec").innerHTML=perf?hsCard+bsCard:"";
-  $("#rankCard").style.display=perf?"none":"";
+  /* the first three on their medal cards, with all their numbers; the table goes on from the 4th.
+     A search shows everyone it finds in the table. */
+  const top=q||perf?[]:rows.slice(0,3),main=cols.find(c=>c[2]),unit={Runs:"runs",Wkts:"wickets",Pts:"points"}[main[0]];
+  $("#rankTop").innerHTML=top.map((p,i)=>medalCard(p,i,main[1](p),unit,cols.filter(c=>c!==main).map(c=>[c[0],c[1](p)]))).join("");
+  $("#rankCard").style.display=perf||(top.length&&rows.length===top.length)?"none":"";
   $("#rankRec").style.display=perf?"":"none";
   const note=$("#rankNote");
   note.style.display="block";
@@ -958,7 +1003,7 @@ function renderRank(C=compute()){
   $("#q").style.display=perf?"none":"";
   $("#rankT").dataset.s=sortBy;
   $("#rankT").innerHTML=`<tr><th>#</th><th>Player</th>${cols.map(c=>`<th class="${c[2]?"hl":""}">${c[0]}</th>`).join("")}</tr>`
-    +rows.map((p,i)=>`<tr><td><span class="rk${i===0&&!q?" r1":""}">${i+1}</span></td><td>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.tl.join(", "))}</small></td>${cols.map(c=>`<td class="${c[2]?"hl":""}">${c[1](p)}</td>`).join("")}</tr>`).join("")
+    +rows.slice(top.length).map((p,i)=>`<tr><td><span class="rk">${top.length+i+1}</span></td><td>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.tl.join(", "))}</small></td>${cols.map(c=>`<td class="${c[2]?"hl":""}">${c[1](p)}</td>`).join("")}</tr>`).join("")
     +(rows.length?"":`<tr><td colspan="${cols.length+2}" class="empty" style="text-align:center">No players found.</td></tr>`);
   window._P=C;
 }
@@ -1113,8 +1158,20 @@ syncAdminUi();
    address always points to the newest one, so the page never has to be changed for an update. */
 const REPO="Jeeva-Udemy/cricket-score",APK="https://github.com/"+REPO+"/releases/latest/download/Wickt.apk";
 let release=null;
+/* Top right: when the newest app was built, not when this page last loaded its data. Remembered in
+   the browser, because GitHub answers only 60 questions an hour per internet address. */
+const BUILT="wickt_built";
+function showBuild(b){
+  const t=new Date(b&&b.at);if(!b||!b.tag||isNaN(t))return;
+  $("#appL").textContent="Get the app "+b.tag;
+  $("#sync").textContent="App updated "+fdate(t.getTime())+", "+t.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+}
+try{showBuild(JSON.parse(localStorage.getItem(BUILT)))}catch(e){}
 fetch("https://api.github.com/repos/"+REPO+"/releases/latest").then(r=>r.ok?r.json():r.status===404?{none:true}:null).then(r=>{
-  release=r;if(r&&r.tag_name)$("#appL").textContent="Get the app "+r.tag_name}).catch(()=>{});
+  release=r;if(!r||!r.tag_name)return;
+  const a=(r.assets||[]).find(x=>x.name==="Wickt.apk"),b={tag:r.tag_name,at:(a&&a.updated_at)||r.published_at};
+  showBuild(b);try{localStorage.setItem(BUILT,JSON.stringify(b))}catch(e){}
+}).catch(()=>{});
 $("#app").onclick=()=>{
   const a=release&&(release.assets||[]).find(x=>x.name==="Wickt.apk");
   if(release&&(release.none||(release.tag_name&&!a))){

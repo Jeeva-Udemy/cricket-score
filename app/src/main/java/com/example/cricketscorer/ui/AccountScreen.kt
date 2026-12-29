@@ -126,7 +126,7 @@ fun AccountScreen(
     myProfile?.let { if (showPhoto) ProfilePhotoDialog(it) { showPhoto = false } }
     if (adminLogin) AdminLoginDialog(onLogin = { u, p -> if (viewModel.adminLogin(u, p)) adminLogin = false }, onDismiss = { adminLogin = false })
     if (confirmLogout) ConfirmDialog(
-        "Log out?", "You need your name, mobile number and email to log in again. The matches and teams on this phone stay here.",
+        "Log out?", "To log in again, choose Existing User and enter your mobile number. The matches and teams on this phone stay here.",
         confirm = "Log out", danger = true, onDismiss = { confirmLogout = false },
         onConfirm = { confirmLogout = false; viewModel.logout(); onLogout() }
     )

@@ -1,6 +1,8 @@
 package com.example.cricketscorer.sync
 
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.data.PlayerProfile
@@ -36,6 +38,21 @@ object PlayerProfileHub {
             if (error != null) { onError(error); return@addSnapshotListener }
             if (snap != null) onUpdate(snap.documents.mapNotNull { it.toProfile() })
         }
+
+    /** All profiles once; without internet (or a slow one) those already on this phone. */
+    suspend fun all(): List<PlayerProfile> {
+        val now = withTimeoutOrNull(6_000L) { runCatching { profiles().get(Source.SERVER).await() }.getOrNull() }
+            ?: runCatching { profiles().get(Source.CACHE).await() }.getOrNull()
+        return now?.documents.orEmpty().mapNotNull { it.toProfile() }
+    }
+
+    /** Only the name and team; photo and details stay. */
+    suspend fun rename(id: String, name: String, team: String) {
+        profiles().document(id).set(
+            mapOf("name" to name, "team" to team, "updatedAtMillis" to System.currentTimeMillis(), "updatedAt" to FieldValue.serverTimestamp()),
+            SetOptions.merge()
+        ).await()
+    }
 
     /** Follows the profile of the person using this phone, see [mineOf]. */
     fun listenMine(mobile: String, name: String, onUpdate: (PlayerProfile?) -> Unit): ListenerRegistration =

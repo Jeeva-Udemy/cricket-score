@@ -118,7 +118,7 @@ fun HomeScreen(
                         Box(
                             Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onOpenAccount).padding(4.dp)
                                 .semantics { contentDescription = "My account" }
-                        ) { PlayerPhoto(myProfile?.thumbnail, myName.ifBlank { "?" }, 42.dp) }
+                        ) { PlayerPhoto(myProfile?.thumbnail, myName.ifBlank { "?" }, 46.dp) }
                     }
                 }
                 update?.let { release ->

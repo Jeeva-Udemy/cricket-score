@@ -81,12 +81,11 @@ class TeamViewModel(
         val numberChanged = UserProfileStore.normalizeMobile(mobile) != old.mobile
         if (numberChanged) UserProfileStore.setCachedRole(appContext, null)
         UserProfileStore.save(appContext, name, mobile, email)
-        if (numberChanged) {
-            // A new number logs in like on a new phone: User, unless it already has a role.
-            viewModelScope.launch {
-                runCatching { sync.registerIfNeeded() }
-                refreshRole()
-            }
+        // A new number logs in like on a new phone: User, unless it already has a role. A new email
+        // is kept with the number.
+        viewModelScope.launch {
+            runCatching { sync.registerIfNeeded() }
+            if (numberChanged) refreshRole()
         }
         if (email.isNotBlank() && !email.equals(old.email, ignoreCase = true)) {
             viewModelScope.launch {

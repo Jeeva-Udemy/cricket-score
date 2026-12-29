@@ -12,14 +12,23 @@ import com.example.cricketscorer.data.CricketRepository
 import com.example.cricketscorer.data.DeviceMatchRoleStore
 import com.example.cricketscorer.data.InningsEntity
 import com.example.cricketscorer.data.MatchEntity
-import com.example.cricketscorer.data.PlayerEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.data.RoomStore
 import com.example.cricketscorer.data.SquadEntity
 import com.example.cricketscorer.data.UniqueId
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.model.TossDecision
+import com.example.cricketscorer.data.TestLineups
+import com.example.cricketscorer.stats.Lineup
+import com.example.cricketscorer.stats.PlayerIdentity
+import com.example.cricketscorer.stats.PlayerMergeResolver
+import com.example.cricketscorer.stats.TeamPicker
+import com.example.cricketscorer.sync.AllMatches
 import com.example.cricketscorer.sync.CloudSync
+import com.example.cricketscorer.sync.MatchPlayersHub
+import com.example.cricketscorer.sync.PlayerPool
+import com.example.cricketscorer.sync.TeamHub
+import com.example.cricketscorer.sync.TeamSyncManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,13 +55,6 @@ class MatchSetupViewModel(
     val isTest: Boolean get() = if (activeRoom != null) TestMode.isTestCode(activeRoomCode) else testChosen && canTest
 
     private var roomConfigured = false
-
-    // req #1/#2: "we need both dropdown and field to enter batsman/bowler name just like we
-    // do it for squad" — same remembered-names fallback as the live-scoring dropdowns (see
-    // ScoringViewModel), so the Striker/Non-Striker/Opening Bowler fields on this screen also
-    // offer a dropdown even when no squad is linked to either team. Read once at construction
-    // — nothing on this one-time setup screen needs it to update after that.
-    val recentPlayerNames: Set<String> = RecentPlayersStore.getAll(appContext)
 
     /** Called once, right after this screen is shown (see MatchSetupScreen's
      *  LaunchedEffect(roomCode)). [roomCode] is null when reached from Home's "Start Match" —
@@ -97,11 +99,80 @@ class MatchSetupViewModel(
     private val _squads = MutableStateFlow<List<SquadEntity>>(emptyList())
     val squads: StateFlow<List<SquadEntity>> = _squads.asStateFlow()
 
-    private val _squadAPlayers = MutableStateFlow<List<PlayerEntity>>(emptyList())
-    val squadAPlayers: StateFlow<List<PlayerEntity>> = _squadAPlayers.asStateFlow()
+    // ---------- Who plays: chosen from everyone on the Players page ----------
 
-    private val _squadBPlayers = MutableStateFlow<List<PlayerEntity>>(emptyList())
-    val squadBPlayers: StateFlow<List<PlayerEntity>> = _squadBPlayers.asStateFlow()
+    /** [option] null = a new player, typed here. */
+    data class Pick(val key: String, val name: String, val option: TeamPicker.Option?)
+
+    /** Everyone to choose from; null while loading. */
+    var pool by mutableStateOf<PlayerPool.Pool?>(null)
+        private set
+    var picksA by mutableStateOf<List<Pick>>(emptyList())
+        private set
+    var picksB by mutableStateOf<List<Pick>>(emptyList())
+        private set
+    private var lastTeams by mutableStateOf(Lineup())
+    private var lastTeamsFor = ""
+
+    private fun picks(isTeamA: Boolean) = if (isTeamA) picksA else picksB
+    private fun setPicks(isTeamA: Boolean, list: List<Pick>) {
+        val gone = picks(isTeamA).map { it.name }.toSet() - list.map { it.name }.toSet()
+        if (isTeamA) picksA = list else picksB = list
+        // Whoever was taken out can't open the innings.
+        if (strikerName in gone) strikerName = ""
+        if (nonStrikerName in gone) nonStrikerName = ""
+        if (openingBowlerName in gone) openingBowlerName = ""
+    }
+
+    fun optionsFor(isTeamA: Boolean): List<TeamPicker.Option> = pool?.let {
+        TeamPicker.options(
+            it.players, it.merges, if (isTeamA) teamAName else teamBName,
+            picked = picks(isTeamA).associate { p -> p.key to p.name },
+            otherSide = picks(!isTeamA).map { p -> p.key }.toSet(), otherTeam = if (isTeamA) teamBName else teamAName
+        )
+    }.orEmpty()
+
+    fun setPicked(isTeamA: Boolean, option: TeamPicker.Option, on: Boolean) {
+        val now = picks(isTeamA).filter { it.key != option.key }
+        if (!on) setPicks(isTeamA, now)
+        else if (option.blocked == null) setPicks(isTeamA, now + Pick(option.key, option.name, option))
+    }
+
+    fun addNewPlayer(isTeamA: Boolean, name: String) {
+        val clean = PlayerIdentity.clean(name)
+        val key = PlayerIdentity.key(clean, if (isTeamA) teamAName else teamBName)
+        if (clean.isBlank() || (picksA + picksB).any { it.key == key }) return
+        setPicks(isTeamA, picks(isTeamA) + Pick(key, clean, null))
+    }
+
+    fun removePick(isTeamA: Boolean, key: String) = setPicks(isTeamA, picks(isTeamA).filter { it.key != key })
+    fun clearPicks(isTeamA: Boolean) = setPicks(isTeamA, emptyList())
+
+    private fun lastTeam(isTeamA: Boolean) = (if (isTeamA) lastTeams.teamA else lastTeams.teamB).orEmpty().filter { it.isNotBlank() }
+    fun hasLastTeam(isTeamA: Boolean): Boolean = lastTeam(isTeamA).isNotEmpty()
+
+    /** Ticks everyone who was in this team's match before. */
+    fun pickLastTeam(isTeamA: Boolean) {
+        val resolver = PlayerMergeResolver(pool?.merges.orEmpty())
+        val team = if (isTeamA) teamAName else teamBName
+        lastTeam(isTeamA).map { resolver.resolve(it, team).key }.distinct().forEach { key ->
+            optionsFor(isTeamA).firstOrNull { it.key == key }?.let { setPicked(isTeamA, it, true) }
+        }
+    }
+
+    /** When the teams are chosen: the list of players, and who played for these teams last time. */
+    fun preparePlayers() {
+        val teams = teamAName.trim() + "|" + teamBName.trim()
+        if (teams == lastTeamsFor) return
+        lastTeamsFor = teams
+        lastTeams = Lineup()
+        viewModelScope.launch {
+            if (pool == null) pool = runCatching { PlayerPool.load(repository, appContext) }.getOrDefault(PlayerPool.Pool(emptyList(), emptyList()))
+            val next = MatchEntity(teamAName = teamAName.trim(), teamBName = teamBName.trim(), totalOvers = 1, tossWinnerTeam = "", tossDecision = TossDecision.BAT)
+            val last = runCatching { AllMatches.suggestion(repository, appContext, next).last }.getOrNull()
+            if (last != null && teams == lastTeamsFor) lastTeams = last
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -117,6 +188,8 @@ class MatchSetupViewModel(
 
     private fun renameTeam(isTeamA: Boolean, name: String) {
         val old = if (isTeamA) teamAName else teamBName
+        // Another team: its players are chosen anew.
+        if (PlayerIdentity.keyPart(old) != PlayerIdentity.keyPart(name)) setPicks(isTeamA, emptyList())
         if (old.isNotBlank() && tossWinnerTeam == old) tossWinnerTeam = name
         if (old.isNotBlank() && scoringTeam == old) scoringTeam = name
         if (isTeamA) teamAName = name else teamBName = name
@@ -124,26 +197,12 @@ class MatchSetupViewModel(
 
     fun selectSquadForTeamA(squad: SquadEntity?) {
         selectedSquadA = squad
-        if (squad != null) {
-            renameTeam(true, squad.teamName)
-            viewModelScope.launch {
-                _squadAPlayers.value = repository.getPlayersForSquad(squad.squadId)
-            }
-        } else {
-            _squadAPlayers.value = emptyList()
-        }
+        if (squad != null) renameTeam(true, squad.teamName)
     }
 
     fun selectSquadForTeamB(squad: SquadEntity?) {
         selectedSquadB = squad
-        if (squad != null) {
-            renameTeam(false, squad.teamName)
-            viewModelScope.launch {
-                _squadBPlayers.value = repository.getPlayersForSquad(squad.squadId)
-            }
-        } else {
-            _squadBPlayers.value = emptyList()
-        }
+        if (squad != null) renameTeam(false, squad.teamName)
     }
 
     /**
@@ -209,6 +268,15 @@ class MatchSetupViewModel(
         val teamA = teamAName.trim()
         val teamB = teamBName.trim()
 
+        // Anyone typed in only as striker, non-striker or bowler plays too.
+        val aBats = (tossDecision == TossDecision.BAT) == (winner.trim() == teamA)
+        val openers = listOf(strikerName, nonStrikerName).map { PlayerIdentity.clean(it) }
+        val bowler = listOf(PlayerIdentity.clean(openingBowlerName))
+        fun names(list: List<Pick>, more: List<String>) = (list.map { it.name } + more).distinctBy { PlayerIdentity.keyPart(it) }
+        val lineup = Lineup(names(picksA, if (aBats) openers else bowler), names(picksB, if (aBats) bowler else openers))
+        // A guest's runs and wickets count for the player they are in their own team.
+        val links = (picksA + picksB).mapNotNull { it.option?.link }
+
         // req #1: whatever was typed by hand here (no saved squad picked, or a name not in
         // one) is remembered from this point on — see RecentPlayersStore / ScoringViewModel's
         // existingBowlers & availableIncomingBatsmen, which offer these as dropdown
@@ -238,6 +306,16 @@ class MatchSetupViewModel(
                 originDeviceId = deviceId
             )
             repository.createMatch(match)
+            if (test) TestLineups.save(appContext, matchId, lineup)
+            else {
+                // On this phone at once; uploaded as soon as there is internet.
+                runCatching { MatchPlayersHub.save(TeamHub.matchKey(match.createdAt, teamA, teamB), lineup.teamA, lineup.teamB) }
+                val manager = TeamSyncManager(repository, appContext)
+                if (links.isNotEmpty()) {
+                    runCatching { manager.linkPlayers(links) }
+                    launch { manager.syncMergesNow() }
+                }
+            }
 
             val battingFirst: String
             val bowlingFirst: String
