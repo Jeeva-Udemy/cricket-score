@@ -360,12 +360,13 @@ internal fun MoreActionsDialog(state: ScoringUiState, onDismiss: () -> Unit, onO
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigChoice("Change bowler", false, { onOpen(ScoringPopup.BOWLER) }, Modifier.weight(1f))
-                    BigChoice("Edit batters", false, { onOpen(ScoringPopup.EDIT_BATTERS) }, Modifier.weight(1f))
+                    BigChoice("Change batters", false, { onOpen(ScoringPopup.EDIT_BATTERS) }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigChoice("Swap strike", false, onSwap, Modifier.weight(1f))
                     if (innings.inningsNumber == 2) BigChoice("Set target", false, { onOpen(ScoringPopup.SET_TARGET) }, Modifier.weight(1f))
                 }
+                BigChoice("Correct a player's name", false, { onOpen(ScoringPopup.CORRECT_NAME) }, Modifier.fillMaxWidth())
                 BigChoice("Complete innings", false, { onOpen(ScoringPopup.COMPLETE_INNINGS) }, Modifier.fillMaxWidth())
             }
         },
@@ -380,10 +381,10 @@ internal fun EditBattersDialog(striker: String, nonStriker: String, available: L
     val same = sameName(s, n)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit batters") },
+        title = { Text("Change batters") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Corrects the names from the next ball on.")
+                Text("For a different player, from the next ball on. If only the name is wrong, use \"Correct a player's name\" instead: it changes the whole match.")
                 PlayerPickerField("Striker", s, { s = it }, (available + striker).filter { it != n })
                 PlayerPickerField("Non-striker", n, { n = it }, (available + nonStriker).filter { it != s })
                 if (same) ErrorText("Choose two different players.")

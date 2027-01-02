@@ -189,6 +189,10 @@ class CricketRepository(private val dao: CricketDao) {
             includeMatches = scope != BackupDataScope.SQUAD
         )
 
+    /** See [CricketDao.renameInMatch]: null = done, else why not. */
+    suspend fun renameInMatch(matchId: Long, team: String, from: String, to: String): String? =
+        dao.renameInMatch(matchId, team, from, NameCase.of(to))
+
     /** Names saved by older versions: see [NameCase]. Changes nothing when they are all right. */
     suspend fun tidyNames() = dao.tidyNames()
 

@@ -56,7 +56,7 @@ import com.example.cricketscorer.viewmodel.ScoringViewModel
 
 /** The popup that is open on the scoring screen. Saved by name, so turning the phone keeps it. */
 internal enum class ScoringPopup {
-    NONE, PLAYERS, WICKET, WIDE, NO_BALL, BYE, OVERTHROW, PENALTY, MORE, EDIT_BATTERS, BOWLER,
+    NONE, PLAYERS, WICKET, WIDE, NO_BALL, BYE, OVERTHROW, PENALTY, MORE, EDIT_BATTERS, BOWLER, CORRECT_NAME,
     COMPLETE_INNINGS, SET_TARGET, SUPER_OVER, QR, EXIT_ROOM, TAKE_OVER, DELETE
 }
 
@@ -133,6 +133,7 @@ fun ScoringScreen(
                 MoreMenu(buildList {
                     add(MenuAction("Match summary") { onOpenDashboard(match.matchId) })
                     if (viewModel.canEditPlayers()) add(MenuAction("Who's playing") { popup = ScoringPopup.PLAYERS })
+                    if (viewModel.canCorrectNames()) add(MenuAction("Correct a name") { popup = ScoringPopup.CORRECT_NAME })
                     if (viewModel.canDelete()) add(MenuAction(if (match.isTest) "Delete test match" else "Delete match", danger = true) { popup = ScoringPopup.DELETE })
                     if (viewModel.isActiveRoomMatch(match.shareCode))
                         add(MenuAction("Exit shared match", danger = true) { popup = ScoringPopup.EXIT_ROOM })
@@ -205,6 +206,7 @@ fun ScoringScreen(
             close()
         }
         ScoringPopup.BOWLER -> BowlerDialog(state, mandatory = false, onDismiss = ::close) { viewModel.updateBowlerName(it); close() }
+        ScoringPopup.CORRECT_NAME -> CorrectNameDialog(viewModel, state, onDismiss = ::close)
         ScoringPopup.COMPLETE_INNINGS -> CompleteInningsDialog(
             runs = innings.totalRuns, wickets = innings.wickets, maxWickets = state.maxWickets,
             setsTarget = innings.inningsNumber % 2 == 1, nextTeam = innings.bowlingTeam, onDismiss = ::close

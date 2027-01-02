@@ -40,8 +40,9 @@ import com.example.cricketscorer.stats.TeamPicker
 import com.example.cricketscorer.viewmodel.MatchSetupViewModel
 
 /**
- * New match, step 2: tick who plays, from everyone on the Players page. The team's own players come
- * first, then everyone else, who can help out for this team and keep their own stats.
+ * New match, step 2: tick who plays, from everyone on the Players page. They are listed by their own
+ * team, and each team opens and closes like the days in Matches. The team itself comes first and is
+ * open; players of the others can help out and keep their own stats.
  */
 @Composable
 internal fun TeamPlayersStep(viewModel: MatchSetupViewModel, modifier: Modifier = Modifier) {
@@ -52,6 +53,8 @@ internal fun TeamPlayersStep(viewModel: MatchSetupViewModel, modifier: Modifier 
     val picks = if (teamA) viewModel.picksA else viewModel.picksB
     val otherPicks = if (teamA) viewModel.picksB else viewModel.picksA
     val pool = viewModel.pool
+    // Teams that were tapped: the team itself starts open, all others closed.
+    var toggled by rememberSaveable(tab) { mutableStateOf(emptyList<String>()) }
 
     Column(modifier.fillMaxWidth()) {
         Text(
@@ -70,6 +73,7 @@ internal fun TeamPlayersStep(viewModel: MatchSetupViewModel, modifier: Modifier 
         val shown = remember(options, typed) {
             if (typed.isEmpty()) options else options.filter { it.name.contains(typed, true) || it.home.contains(typed, true) }
         }
+        val groups = remember(shown, team) { TeamPicker.byTeam(shown, team) }
         val added = picks.filter { it.option == null && (typed.isEmpty() || it.name.contains(typed, true)) }
         val exists = options.any { it.name.equals(typed, true) } || picks.any { it.name.equals(typed, true) }
 
@@ -108,19 +112,25 @@ internal fun TeamPlayersStep(viewModel: MatchSetupViewModel, modifier: Modifier 
             items(added, key = { "new_${it.key}" }) { p ->
                 PlayerTick(p.name, "New player", "", true, null) { viewModel.removePick(teamA, p.key) }
             }
-            val (guests, own) = shown.partition { it.isGuest }
-            if (own.isNotEmpty()) item(key = "own") { SectionTitle(team) }
-            items(own, key = { "o_${it.key}" }) { o ->
-                PlayerTick(o.name, "", o.thumbnail, picks.any { it.key == o.key }, o.blocked) { viewModel.setPicked(teamA, o, it) }
-            }
-            if (guests.isNotEmpty()) item(key = "guests") {
-                Column {
-                    SectionTitle("Players of other teams")
-                    QuietText("They can play for $team today. Their runs and wickets still count for them.")
+            groups.forEachIndexed { index, (title, players) ->
+                val group = PlayerIdentity.keyPart(title)
+                val own = group == PlayerIdentity.keyPart(team)
+                // While searching, every team with a match is open.
+                val open = typed.isNotEmpty() || (own != (group in toggled))
+                if (!own && (index == 0 || PlayerIdentity.keyPart(groups[index - 1].first) == PlayerIdentity.keyPart(team))) item(key = "guests") {
+                    QuietText("Players of other teams can play for $team today. Their runs and wickets still count for them.", Modifier.padding(top = 10.dp))
                 }
-            }
-            items(guests, key = { "g_${it.key}" }) { o ->
-                PlayerTick(o.name, o.home, o.thumbnail, picks.any { it.key == o.key }, o.blocked) { viewModel.setPicked(teamA, o, it) }
+                item(key = "team_$group", contentType = "team") {
+                    val chosen = players.count { o -> picks.any { it.key == o.key } }
+                    GroupHeader(
+                        title.ifBlank { "No team" },
+                        "${players.size} ${if (players.size == 1) "player" else "players"}" + if (chosen > 0) "  •  $chosen chosen" else "",
+                        open, Modifier.padding(top = 6.dp)
+                    ) { toggled = if (group in toggled) toggled - group else toggled + group }
+                }
+                if (open) items(players, key = { "p_${it.key}" }, contentType = { "player" }) { o ->
+                    PlayerTick(o.name, "", o.thumbnail, picks.any { it.key == o.key }, o.blocked) { viewModel.setPicked(teamA, o, it) }
+                }
             }
             if (shown.isEmpty() && added.isEmpty() && typed.isEmpty()) item(key = "none") {
                 QuietText("No players yet. Type a name above to add the first one.", Modifier.padding(vertical = 16.dp))

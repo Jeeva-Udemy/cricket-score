@@ -137,6 +137,12 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **New match, Who is playing?** - players are listed by team, and each team opens and closes like the days in Matches.
+  The team itself is open at first; a closed team shows how many of it are chosen.
+- **Correct a player's name during the match** - More > Correct a player's name, or the menu at the top, on the phone
+  that is scoring. Changes the whole match from the first ball, also who is playing (`stats/MatchRename.kt`). If the
+  right name is in the match already, the two are joined, unless they can't have been one person. "Change batters"
+  (was "Edit batters") is for a different player from the next ball on.
 - **Player names always look like "Raja Teacher"** - typed as RAJA TEACHER or raja teacher, they are saved with a
   capital at the start of each word, so a scorecard can't show one player twice (`stats/NameCase.kt`, `proper`
   in index.html; change both together). Names already saved on a phone are changed when the app opens; names from

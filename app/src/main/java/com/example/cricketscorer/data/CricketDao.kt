@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.example.cricketscorer.stats.MatchRename
 import com.example.cricketscorer.stats.NameCase
 import kotlinx.coroutines.flow.Flow
 
@@ -121,6 +122,22 @@ interface CricketDao {
         val once = players.distinctBy { it.squadId to name(it.name) }
         once.filter { it != NameCase.tidy(it, name) }.let { l -> if (l.isNotEmpty()) updatePlayers(l.map { NameCase.tidy(it, name) }) }
         (players - once.toSet()).map { it.playerId }.chunked(500).forEach { deletePlayers(it) }
+    }
+
+    /**
+     * "Correct a name" in one match (see stats/MatchRename). Checks and writes in one transaction.
+     * Returns why it can't be done; null = done.
+     */
+    @Transaction
+    suspend fun renameInMatch(matchId: Long, team: String, from: String, to: String): String? {
+        val parts = getInningsForMatch(matchId).map { it to getBallEventsForInnings(it.inningsId) }
+        parts.forEach { (i, balls) -> MatchRename.problem(i, balls, team, from, to)?.let { return it } }
+        parts.forEach { (i, balls) ->
+            MatchRename.apply(i, team, from, to).let { if (it != i) updateInnings(it) }
+            balls.map { it to MatchRename.apply(i, it, team, from, to) }.filter { (old, new) -> old != new }
+                .let { l -> if (l.isNotEmpty()) updateBallEvents(l.map { it.second }) }
+        }
+        return null
     }
 
     /** Corrected player names (see stats/NameFixer), all or none. */

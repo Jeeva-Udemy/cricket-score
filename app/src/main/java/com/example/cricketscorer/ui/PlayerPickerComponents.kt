@@ -111,6 +111,8 @@ internal fun PlayerPickDialog(
     details: Map<String, String> = emptyMap(),
     /** Name -> why it can't be picked. */
     blocked: Map<String, String> = emptyMap(),
+    /** Name -> text at the right that doesn't change the order, e.g. the player's own team. */
+    notes: Map<String, String> = emptyMap(),
     bottom: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -149,7 +151,7 @@ internal fun PlayerPickDialog(
             items(shown, key = { "p_$it" }) { name ->
                 val reason = blocked[name]
                 PersonRow(
-                    name = name, detail = reason ?: details[name].orEmpty(),
+                    name = name, detail = reason ?: details[name] ?: notes[name].orEmpty(),
                     chosen = name == selected, enabled = reason == null
                 ) { pick(name) }
             }

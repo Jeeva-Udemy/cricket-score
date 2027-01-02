@@ -218,13 +218,19 @@ private class DayGroup(val key: String, val matches: List<MatchEntity>)
 @Composable
 internal fun DayHeader(millis: Long, count: Int, open: Boolean, onClick: () -> Unit) {
     val weekday = remember(millis) { SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(millis)) }
+    GroupHeader(dateOf(millis), "$weekday  •  $count ${if (count == 1) "match" else "matches"}", open, onClick = onClick)
+}
+
+/** Title of a part of a list that opens and closes: a day of matches, a team of players. */
+@Composable
+internal fun GroupHeader(title: String, detail: String, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(dateOf(millis), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            QuietText("$weekday  •  $count ${if (count == 1) "match" else "matches"}")
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            QuietText(detail)
         }
         Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (open) "Close" else "Open")
     }

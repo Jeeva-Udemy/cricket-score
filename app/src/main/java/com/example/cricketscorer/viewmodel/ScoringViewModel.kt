@@ -27,9 +27,12 @@ import com.example.cricketscorer.model.ExtraType
 import com.example.cricketscorer.model.WicketType
 import com.example.cricketscorer.stats.CreasePositions
 import com.example.cricketscorer.stats.MatchCards
+import com.example.cricketscorer.stats.MatchRename
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import com.example.cricketscorer.stats.ScorecardCalculator
+import com.example.cricketscorer.stats.TeamPicker
 import com.example.cricketscorer.sync.CloudSync
+import com.example.cricketscorer.sync.PlayerPool
 import com.example.cricketscorer.sync.ScoringTakeover
 import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.sync.TeamSyncManager
@@ -270,6 +273,10 @@ data class ScoringUiState(
         }
         return names.orEmpty().filter { it.isNotBlank() }
     }
+
+    /** For "Correct a name": everyone of [team] in the score, and everyone chosen for it. */
+    fun namesInScore(team: String): List<String> = MatchRename.names(allInnings, allBallEvents, team)
+    fun chosenNames(team: String): List<String> = chosenFor(team)
 
     /** Who can bat / bowl and field in this innings: the chosen players, else the saved team. */
     val battingNames: List<String> by lazy(LazyThreadSafetyMode.NONE) { chosenFor(currentInnings?.battingTeam).ifEmpty { battingSquadPlayerNames } }
@@ -813,6 +820,53 @@ class ScoringViewModel(
     /** The scorer, and any Admin / Manager, may say who played. */
     fun canEditPlayers(): Boolean = _uiState.value.match?.isTest != true && (_uiState.value.canEditScore || UserProfileStore.isAdminSession(appContext) ||
         UserProfileStore.cachedRole(appContext)?.canPublish == true)
+
+    /** "Correct a name": only the phone that is scoring, or it would be overwritten by the one that is. */
+    fun canCorrectNames(): Boolean = _uiState.value.let { s -> s.canEditScore && s.match != null && (!s.match.isCompleted || canDelete()) }
+
+    /** Who a wrong name can be: the team's own players, and those of other teams. */
+    suspend fun nameChoices(team: String): List<TeamPicker.Option> = PlayerPool.load(repository, appContext).let { pool ->
+        TeamPicker.options(pool.players, pool.merges, team).filter { it.blocked == null }
+    }
+
+    /** [from] of [team] was really [to], in this whole match. [onDone]: what went wrong, null = done. */
+    fun correctName(team: String, from: String, to: String, onDone: (String?) -> Unit) {
+        val match = _uiState.value.match ?: return
+        if (!canCorrectNames()) { onDone("Only the phone that is scoring can correct names."); return }
+        viewModelScope.launch {
+            val problem = runCatching {
+                repository.renameInMatch(match.matchId, team, from, to)?.let { return@runCatching it }
+                val key = TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName)
+                // The list of who is playing, too.
+                val old = if (match.isTest) TestLineups.get(appContext, match.matchId) else MatchPlayersHub.cached()[key]
+                if (old != null) {
+                    val a = PlayerIdentity.keyPart(team) == PlayerIdentity.keyPart(match.teamAName)
+                    val new = if (a) old.copy(teamA = old.teamA?.let { MatchRename.apply(it, from, to) })
+                        else old.copy(teamB = old.teamB?.let { MatchRename.apply(it, from, to) })
+                    if (new != old) {
+                        if (match.isTest) TestLineups.save(appContext, match.matchId, new) else MatchPlayersHub.save(key, new.teamA, new.teamB)
+                    }
+                }
+                rememberNames(listOf(to))
+                refreshRecentPlayerNames()
+                refreshLineup()
+                if (!match.isTest) {
+                    // The uploads look at the score only; without this they would not notice new names.
+                    UserProfileStore.setPublishedFingerprints(appContext, UserProfileStore.publishedFingerprints(appContext) - key)
+                    UserProfileStore.setArchivedFingerprints(appContext, UserProfileStore.archivedFingerprints(appContext) - key)
+                    // A player of another team: what they do here counts for them (see TeamPicker).
+                    val same = nameChoices(team).filter { PlayerIdentity.keyPart(it.name) == PlayerIdentity.keyPart(to) }
+                    same.singleOrNull()?.link?.let { link ->
+                        teamSync.linkPlayers(listOf(link))
+                        pushScope.launch { runCatching { teamSync.syncMergesNow() } }
+                    }
+                }
+                scheduleCloudPush()
+                null
+            }.getOrElse { "Couldn't change the name. Try again." }
+            onDone(problem)
+        }
+    }
 
     /** An Admin can delete any match right from its own page. */
     fun canDelete(): Boolean = TestMode.isAdmin(appContext)

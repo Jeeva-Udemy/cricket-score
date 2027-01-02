@@ -59,6 +59,12 @@ object TeamPicker {
         }.sortedWith(compareBy({ it.isGuest }, { it.name.lowercase() }, { it.home.lowercase() }))
     }
 
+    /** [options] by their own team: [team] first, then the others by name, then those without a team. */
+    fun byTeam(options: List<Option>, team: String): List<Pair<String, List<Option>>> =
+        options.groupBy { PlayerIdentity.keyPart(it.home) }.toList()
+            .sortedWith(compareBy({ it.first != PlayerIdentity.keyPart(team) }, { it.first.isEmpty() }, { it.first }))
+            .map { (_, players) -> PlayerIdentity.clean(players.first().home) to players }
+
     /** Known players whose name looks like [typed], to stop "Jeeva IT" being added beside "Jeeva". */
     fun lookalikes(options: List<Option>, typed: String): List<Option> =
         options.filter { DuplicateNameSuggester.looksLikeSamePerson(it.name, typed) || firstWord(it.name) == firstWord(typed) }
