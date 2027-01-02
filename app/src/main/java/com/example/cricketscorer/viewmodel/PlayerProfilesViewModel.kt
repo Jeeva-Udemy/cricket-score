@@ -15,6 +15,7 @@ import com.example.cricketscorer.data.PlayerMergeEntity
 import com.example.cricketscorer.data.RecentPlayersStore
 import com.example.cricketscorer.stats.NameFixer
 import com.example.cricketscorer.stats.PlayerDirectory
+import com.example.cricketscorer.stats.NameCase
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerMatchLog
 import com.example.cricketscorer.stats.RemovedPlayers
@@ -235,7 +236,7 @@ class PlayerProfilesViewModel(
         if (s.saving) return
         val from = renaming
         val profile = edited.copy(
-            name = edited.name.trim(),
+            name = NameCase.of(edited.name),
             // A known player always keeps a team: it says which matches are theirs.
             team = edited.team.trim().ifBlank { from?.team.orEmpty() },
             ownerMobile = if (s.canManage) UserProfileStore.normalizeMobile(edited.ownerMobile) else s.myMobile,

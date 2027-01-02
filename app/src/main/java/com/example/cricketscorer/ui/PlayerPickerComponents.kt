@@ -129,7 +129,7 @@ internal fun PlayerPickDialog(
     FullScreenDialog(title = title, onDismiss = onDismiss, canClose = canClose, subtitle = subtitle, bottom = bottom) {
         OutlinedTextField(
             value = query,
-            onValueChange = { query = capitalizeFirstLetter(it) },
+            onValueChange = { query = capitalizeWords(it) },
             placeholder = { Text("Search or type a new name") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             singleLine = true,

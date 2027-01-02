@@ -1,10 +1,14 @@
 package com.example.cricketscorer.data
 
+import com.example.cricketscorer.stats.NameCase
 import kotlinx.coroutines.flow.Flow
 
 /**
  * Single source of truth for match/innings/ball data. ViewModels never touch
  * the DAO directly — this keeps persistence details out of the presentation layer.
+ *
+ * Player names are saved with a capital at the start of each word, however they were typed (see
+ * [NameCase]).
  */
 class CricketRepository(private val dao: CricketDao) {
 
@@ -33,35 +37,35 @@ class CricketRepository(private val dao: CricketDao) {
 
     // Innings
     suspend fun createInnings(innings: InningsEntity): Long =
-        dao.insertInnings(if (innings.inningsId == 0L) innings.copy(inningsId = UniqueId.next()) else innings)
-    suspend fun updateInnings(innings: InningsEntity) = dao.updateInnings(innings)
+        dao.insertInnings(NameCase.tidy(if (innings.inningsId == 0L) innings.copy(inningsId = UniqueId.next()) else innings))
+    suspend fun updateInnings(innings: InningsEntity) = dao.updateInnings(NameCase.tidy(innings))
     fun observeInnings(inningsId: Long): Flow<InningsEntity?> = dao.observeInnings(inningsId)
     suspend fun getInnings(inningsId: Long): InningsEntity? = dao.getInnings(inningsId)
     suspend fun getInningsForMatch(matchId: Long): List<InningsEntity> = dao.getInningsForMatch(matchId)
     fun observeInningsForMatch(matchId: Long): Flow<List<InningsEntity>> = dao.observeInningsForMatch(matchId)
 
     // Ball events
-    suspend fun addBallEvent(ballEvent: BallEventEntity): Long = dao.insertBallEvent(ballEvent)
+    suspend fun addBallEvent(ballEvent: BallEventEntity): Long = dao.insertBallEvent(NameCase.tidy(ballEvent))
     fun observeBallEvents(inningsId: Long): Flow<List<BallEventEntity>> = dao.observeBallEvents(inningsId)
     suspend fun getLastBallEvent(inningsId: Long): BallEventEntity? = dao.getLastBallEvent(inningsId)
 
     // ---------- Live scoring: atomic multi-row writes (see CricketDao for why these matter) ----------
     suspend fun recordBall(ballEvent: BallEventEntity, updatedInnings: InningsEntity) =
-        dao.recordBall(ballEvent, updatedInnings)
+        dao.recordBall(NameCase.tidy(ballEvent), NameCase.tidy(updatedInnings))
 
     suspend fun undoBall(ballId: Long, restoredInnings: InningsEntity, reopenedMatch: MatchEntity?) =
-        dao.undoBall(ballId, restoredInnings, reopenedMatch)
+        dao.undoBall(ballId, NameCase.tidy(restoredInnings), reopenedMatch)
 
     suspend fun finishInningsAtomic(
         completedInnings: InningsEntity,
         nextInnings: InningsEntity?,
         updatedMatch: MatchEntity
-    ): Long? = dao.finishInningsAtomic(completedInnings, nextInnings, updatedMatch)
+    ): Long? = dao.finishInningsAtomic(NameCase.tidy(completedInnings), nextInnings?.let { NameCase.tidy(it) }, updatedMatch)
 
     /** req #3: reopens a tied, completed match onto a fresh Super Over innings — see
      *  [CricketDao.startSuperOverAtomic]. */
     suspend fun startSuperOver(newInnings: InningsEntity, updatedMatch: MatchEntity): Long =
-        dao.startSuperOverAtomic(newInnings, updatedMatch)
+        dao.startSuperOverAtomic(NameCase.tidy(newInnings), updatedMatch)
 
     // ---------- Cloud Sync (Firestore) ----------
     // A "live match" mirror is much smaller than the full [BackupSnapshot] above: only the
@@ -126,8 +130,8 @@ class CricketRepository(private val dao: CricketDao) {
 
     // Players
     suspend fun addPlayer(player: PlayerEntity): Long =
-        dao.insertPlayer(if (player.playerId == 0L) player.copy(playerId = UniqueId.next()) else player)
-    suspend fun updatePlayer(player: PlayerEntity) = dao.updatePlayer(player)
+        dao.insertPlayer(NameCase.tidy(if (player.playerId == 0L) player.copy(playerId = UniqueId.next()) else player))
+    suspend fun updatePlayer(player: PlayerEntity) = dao.updatePlayer(NameCase.tidy(player))
     suspend fun deletePlayer(playerId: Long) = dao.deletePlayer(playerId)
     fun observeAllPlayers(): Flow<List<PlayerEntity>> = dao.observeAllPlayers()
     fun observePlayersForSquad(squadId: Long): Flow<List<PlayerEntity>> = dao.observePlayersForSquad(squadId)
@@ -185,6 +189,9 @@ class CricketRepository(private val dao: CricketDao) {
             includeMatches = scope != BackupDataScope.SQUAD
         )
 
+    /** Names saved by older versions: see [NameCase]. Changes nothing when they are all right. */
+    suspend fun tidyNames() = dao.tidyNames()
+
     /** Saves the differences between two versions of this phone's data that differ only in player names. */
     suspend fun applyNames(before: BackupSnapshot, after: BackupSnapshot) {
         if (before == after) return
@@ -202,7 +209,7 @@ class CricketRepository(private val dao: CricketDao) {
     // ---------- Player merges ("Merge players") ----------
     fun observePlayerMerges(): Flow<List<PlayerMergeEntity>> = dao.observeAllPlayerMerges()
     suspend fun getPlayerMerges(): List<PlayerMergeEntity> = dao.getAllPlayerMerges()
-    suspend fun addPlayerMerges(merges: List<PlayerMergeEntity>): List<Long> = dao.insertPlayerMerges(merges)
+    suspend fun addPlayerMerges(merges: List<PlayerMergeEntity>): List<Long> = dao.insertPlayerMerges(merges.map { NameCase.tidy(it) })
     suspend fun deletePlayerMerges(mergeIds: List<Long>) {
         if (mergeIds.isNotEmpty()) dao.deletePlayerMerges(mergeIds)
     }

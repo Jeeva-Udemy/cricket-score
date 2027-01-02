@@ -1,5 +1,7 @@
 package com.example.cricketscorer.ui
 
+import com.example.cricketscorer.stats.NameCase
+
 /**
  * Forces the first letter of manually-typed text to uppercase (req #2), regardless of what
  * the on-screen keyboard's auto-capitalization setting does. Only the first character is
@@ -13,6 +15,9 @@ internal fun capitalizeFirstLetter(input: String): String {
     }
     return input
 }
+
+/** For a player's name: "RAJA TEACHER" or "raja teacher" becomes "Raja Teacher" while typing. */
+internal fun capitalizeWords(input: String): String = NameCase.words(input)
 
 /**
  * req #2: human-friendly "Last backed up ..." status text for the Backup & Resync dialog,

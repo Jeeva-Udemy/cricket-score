@@ -248,7 +248,7 @@ private fun MergePlayersDialog(
                 }
                 OutlinedTextField(
                     value = finalName,
-                    onValueChange = { finalName = capitalizeFirstLetter(it) },
+                    onValueChange = { finalName = capitalizeWords(it) },
                     label = { Text("Correct name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

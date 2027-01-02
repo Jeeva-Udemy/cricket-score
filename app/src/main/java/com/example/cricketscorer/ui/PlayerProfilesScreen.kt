@@ -590,7 +590,7 @@ private fun ProfileEditor(
             }
         }
 
-        FormField("Player name", form.name, { form = form.copy(name = capitalizeFirstLetter(it)) })
+        FormField("Player name", form.name, { form = form.copy(name = capitalizeWords(it)) })
         FormField(
             "Team", form.team, { form = form.copy(team = capitalizeFirstLetter(it)) },
             hint = "The player's own team. Matches played for another team count here too."

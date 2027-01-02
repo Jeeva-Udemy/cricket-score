@@ -162,7 +162,7 @@ fun MatchPlayersDialog(
             TextButton(onClick = { change(tab, rows.associate { it.key to false }) }) { Text("Clear") }
         }
         OutlinedTextField(
-            value = newName, onValueChange = { newName = capitalizeFirstLetter(it) }, label = { Text("Someone else") }, singleLine = true,
+            value = newName, onValueChange = { newName = capitalizeWords(it) }, label = { Text("Someone else") }, singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (newName.isNotBlank()) { tick(tab, listOf(PlayerIdentity.clean(newName))); newName = "" } }),
             trailingIcon = {

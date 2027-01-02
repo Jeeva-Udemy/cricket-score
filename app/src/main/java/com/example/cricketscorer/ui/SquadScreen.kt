@@ -142,7 +142,7 @@ private fun TeamCard(
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The keyboard's Done adds the name and stays here for the next one.
             OutlinedTextField(
-                value = newName, onValueChange = { newName = capitalizeFirstLetter(it) },
+                value = newName, onValueChange = { newName = capitalizeWords(it) },
                 label = { Text("Add player") }, singleLine = true, isError = exists,
                 supportingText = if (exists) ({ Text("Already in this team") }) else null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),

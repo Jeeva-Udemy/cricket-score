@@ -17,7 +17,10 @@ import com.example.cricketscorer.data.PlayerMergeEntity
 object NameFixer {
 
     /** In matches of [team] up to [at], the player written as [from] is called [to]. */
-    data class Fix(val team: String, val from: String, val to: String, val at: Long)
+    data class Fix(val team: String, val from: String, val to: String, val at: Long) {
+        /** [to] as names are written everywhere; the shared list can hold older corrections in capitals. */
+        val name: String = NameCase.of(to)
+    }
 
     /** One line on the Admin's page. */
     data class Item(
@@ -58,7 +61,7 @@ object NameFixer {
         fixes.sortedBy { it.at }.forEach { fix ->
             val team = key(fix.team)
             val from = key(fix.from)
-            fun name(raw: String) = if (key(raw) == from) fix.to else raw
+            fun name(raw: String) = if (key(raw) == from) fix.name else raw
             s.matches.filter { covers(it, fix) && (key(it.teamAName) == team || key(it.teamBName) == team) }.forEach { m ->
                 val own = inningsOf[m.matchId].orEmpty().map { innings.getValue(it) }
                 if (own.any { bothBatted(it, balls[it.inningsId].orEmpty(), fix, key) }) return@forEach
@@ -84,7 +87,7 @@ object NameFixer {
             }
             // Saved teams: the corrected name, once.
             val squadIds = s.squads.filter { key(it.teamName) == team }.map { it.squadId }.toSet()
-            if (players.any { it.squadId in squadIds && key(it.name) == from && it.name != fix.to && it.createdAt <= fix.at }) {
+            if (players.any { it.squadId in squadIds && key(it.name) == from && it.name != fix.name && it.createdAt <= fix.at }) {
                 val seen = mutableSetOf<Pair<Long, String>>()
                 players = players.map { p ->
                     if (p.squadId in squadIds && p.createdAt <= fix.at) p.copy(name = name(p.name)) else p
@@ -106,7 +109,7 @@ object NameFixer {
         fun side(names: List<String>?, team: String): List<String>? {
             var list = names ?: return null
             fixes.sortedBy { it.at }.filter { covers(match, it) && PlayerIdentity.keyPart(it.team) == PlayerIdentity.keyPart(team) }.forEach { fix ->
-                list = list.map { if (PlayerIdentity.keyPart(it) == PlayerIdentity.keyPart(fix.from)) fix.to else it }
+                list = list.map { if (PlayerIdentity.keyPart(it) == PlayerIdentity.keyPart(fix.from)) fix.name else it }
                     .distinctBy { PlayerIdentity.keyPart(it) }
             }
             return list

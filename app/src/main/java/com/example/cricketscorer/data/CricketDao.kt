@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.example.cricketscorer.stats.NameCase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -104,6 +105,23 @@ interface CricketDao {
 
     @Query("DELETE FROM players WHERE playerId IN (:playerIds)")
     suspend fun deletePlayers(playerIds: List<Long>)
+
+    /**
+     * Puts all names already saved here into the one way of writing them (see stats/NameCase). Reads
+     * and writes in one transaction, so a ball scored meanwhile can't get lost. A player who was in
+     * a saved team twice, as "RAVI" and "Ravi", stays once.
+     */
+    @Transaction
+    suspend fun tidyNames() {
+        val name = NameCase.remembering()
+        getAllInnings().filter { it != NameCase.tidy(it, name) }.let { l -> if (l.isNotEmpty()) updateInningsList(l.map { NameCase.tidy(it, name) }) }
+        getAllBallEvents().filter { it != NameCase.tidy(it, name) }.let { l -> if (l.isNotEmpty()) updateBallEvents(l.map { NameCase.tidy(it, name) }) }
+        getAllPlayerMerges().filter { it != NameCase.tidy(it, name) }.forEach { restorePlayerMerge(NameCase.tidy(it, name)) }
+        val players = getAllPlayers().sortedBy { it.playerId }
+        val once = players.distinctBy { it.squadId to name(it.name) }
+        once.filter { it != NameCase.tidy(it, name) }.let { l -> if (l.isNotEmpty()) updatePlayers(l.map { NameCase.tidy(it, name) }) }
+        (players - once.toSet()).map { it.playerId }.chunked(500).forEach { deletePlayers(it) }
+    }
 
     /** Corrected player names (see stats/NameFixer), all or none. */
     @Transaction

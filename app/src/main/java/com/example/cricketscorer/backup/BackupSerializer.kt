@@ -10,6 +10,7 @@ import com.example.cricketscorer.data.SquadEntity
 import com.example.cricketscorer.model.ExtraType
 import com.example.cricketscorer.model.TossDecision
 import com.example.cricketscorer.model.WicketType
+import com.example.cricketscorer.stats.NameCase
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,7 +48,7 @@ object BackupSerializer {
         val players = root.optJSONArray("players")?.toObjectList()?.map { it.toPlayerEntity() } ?: emptyList()
         val merges = root.optJSONArray("playerMerges")?.toObjectList()?.map { it.toPlayerMergeEntity() } ?: emptyList()
         val appSettings = root.optJSONObject("appSettings")?.toString()
-        return BackupSnapshot(matches, innings, ballEvents, squads, players, merges, appSettings)
+        return NameCase.tidy(BackupSnapshot(matches, innings, ballEvents, squads, players, merges, appSettings))
     }
 
     private fun JSONArray.toObjectList(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }

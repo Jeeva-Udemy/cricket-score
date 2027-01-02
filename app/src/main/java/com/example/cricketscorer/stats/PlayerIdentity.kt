@@ -42,13 +42,13 @@ class PlayerMergeResolver(merges: List<PlayerMergeEntity>) {
         merges.sortedBy { it.createdAt }.associateBy { PlayerIdentity.key(it.fromName, it.fromTeam) }
 
     fun resolve(name: String, team: String): ResolvedPlayer {
-        var currentName = PlayerIdentity.clean(name)
+        var currentName = NameCase.of(name)
         var currentTeam = PlayerIdentity.clean(team)
         var merged = false
         val seen = mutableSetOf(PlayerIdentity.key(currentName, currentTeam))
         repeat(32) {
             val merge = bySource[PlayerIdentity.key(currentName, currentTeam)] ?: return ResolvedPlayer(currentName, currentTeam, merged)
-            currentName = PlayerIdentity.clean(merge.toName)
+            currentName = NameCase.of(merge.toName)
             currentTeam = PlayerIdentity.clean(merge.toTeam)
             merged = true
             // A merge that only fixes capitalisation ("ravi" -> "Ravi") maps a key onto

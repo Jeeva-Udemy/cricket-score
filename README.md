@@ -137,6 +137,10 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Player names always look like "Raja Teacher"** - typed as RAJA TEACHER or raja teacher, they are saved with a
+  capital at the start of each word, so a scorecard can't show one player twice (`stats/NameCase.kt`, `proper`
+  in index.html; change both together). Names already saved on a phone are changed when the app opens; names from
+  older app versions are changed as they are read. Different spellings still need "Combine players".
 - **Each live match shows once, and goes away when it ends** - phones that only held a copy of a match had their
   own live entry, which nobody ever finished. App and web page now show one entry per match, the copy that is
   furthest on, and none once any phone has finished it (`stats/LivePicker.kt`, `pickLive` in index.html; change

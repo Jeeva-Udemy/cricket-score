@@ -294,6 +294,17 @@ const overs=b=>Math.floor(b/6)+"."+b%6;
 /* same rules as the app's PlayerIdentity: trim + collapse inner spaces, compare ignoring case */
 const clean=s=>String(s??"").trim().replace(/\s+/g," ");
 const kp=s=>clean(s).toLowerCase();
+/* One way of writing a player's name: "RAJA TEACHER" and "raja teacher" are "Raja Teacher". Same as the
+   app's stats/NameCase.kt: change one only with the other. Done for everything that is read. */
+const proper=s=>{let w=false,o="";for(const c of clean(s)){o+=w?c.toLowerCase():c.toUpperCase();w=/[\p{L}\p{N}]/u.test(c)||(w&&(c==="'"||c==="’"))}return o};
+function tidy(p){
+  const seen=new Map(),fix=(l,...ks)=>(l||[]).forEach(x=>ks.forEach(k=>{const v=x[k];if(!v)return;if(!seen.has(v))seen.set(v,proper(v));x[k]=seen.get(v)}));
+  if(!p)return p;
+  fix(p.innings,"strikerName","nonStrikerName","currentBowlerName");
+  fix(p.ballEvents,"strikerName","dismissedPlayerName","bowlerName","fielderName","fielder2Name","preStrikerName","preNonStrikerName");
+  fix(p.players,"name");fix(p.playerMerges,"fromName","toName");
+  return p;
+}
 const key=(n,t)=>kp(n)+"|"+kp(t);
 /* port of the app's PlayerMergeResolver: latest merge per source wins, follows chains
    (A->B, B->C gives A->C) and stops on cycles / self-merges ("Elango"->"Elango") */
@@ -435,7 +446,7 @@ function openMatch(){
     const party=celebrations();
     unsubDetail=onSnapshot(doc(db,test?"test_liveMatches":"liveMatches",v.arg),s=>{
       if(view!==v)return;
-      const x=s.exists()&&s.data().payload?fromPayload(JSON.parse(s.data().payload))[0]:null;
+      const x=s.exists()&&s.data().payload?fromPayload(tidy(JSON.parse(s.data().payload)))[0]:null;
       if(!x){$("#mBody").innerHTML='<div class="empty">This match is no longer live. Look for it in History.</div>';return}
       view.x=x;renderMatch();party(x);
     },fail);
@@ -624,12 +635,12 @@ function renderLive(){
     lastScore.set(d.id,k);
   });
 }
-const liveRow=d=>{const v=d.data();return {...v,id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}};
+const liveRow=d=>{const v=d.data();return {...v,striker:proper(v.striker),nonStriker:proper(v.nonStriker),bowler:proper(v.bowler),id:d.id,ms:v.updatedAt?.toMillis?.()||Date.now()}};
 function followTests(){
   if(testUnsub){testUnsub();testUnsub=null}if(testUnsub2){testUnsub2();testUnsub2=null}testDocs=[];testMatches=[];
   if(isAdmin)testUnsub=onSnapshot(collection(db,"test_live_scores"),s=>{testDocs=s.docs.map(liveRow);renderLive()},e=>console.warn("test matches:",e.message));
   if(isAdmin)testUnsub2=onSnapshot(collection(db,"test_liveMatches"),s=>{
-    testMatches=s.docs.flatMap(d=>{try{return fromPayload(JSON.parse(d.data().payload)).map(x=>({...x,test:d.id}))}catch(e){return []}}).filter(x=>x.balls.length||x.m.isCompleted);
+    testMatches=s.docs.flatMap(d=>{try{return fromPayload(tidy(JSON.parse(d.data().payload))).map(x=>({...x,test:d.id}))}catch(e){return []}}).filter(x=>x.balls.length||x.m.isCompleted);
     renderHist()},e=>console.warn("test matches:",e.message));
 }
 onSnapshot(collection(db,"live_scores"),snap=>{
@@ -728,7 +739,7 @@ const regular=x=>x.inns.filter(i=>!i.isSuperOver).map(i=>({i,balls:x.balls.filte
    1. everyone in the score, always; 2. the team selected for that match in the app or here
    (team_squads/match_players); 3. nothing selected: that team's other matches of the day fill in. */
 const PLAYED="match_players";
-let lineups={};
+let lineups={},lineupsRaw="{}";
 const pickedOf=m=>{const l=lineups[appKey(m)]||{};return {a:l.a||null,b:l.b||null}};
 const placeholder=n=>/^(Batsman|Bowler) \d+$/.test(String(n).trim());
 const pkey=(res,n,t)=>{const q=res(n,t);return key(q.n,q.t)};
@@ -795,7 +806,7 @@ function rowsOf(x,side){
 }
 function tickNames(x,side,names){
   const team=side==="a"?x.m.teamAName:x.m.teamBName,res=resolver(merges),ed=editing();
-  names.filter(n=>clean(n)).forEach(n=>{ed.names[side].push(clean(n));ed[side].set(pkey(res,n,team),true)});
+  names.filter(n=>clean(n)).forEach(n=>{ed.names[side].push(proper(n));ed[side].set(pkey(res,n,team),true)});
 }
 async function savePlayers(x){
   const names=s=>rowsOf(x,s).filter(e=>e.on).map(e=>e.raw),v=view,b=$("#pSave");
@@ -1057,7 +1068,7 @@ const src={team:new Map(),live:new Map(),squads:new Map(),arch:new Map(),gone:ne
 const ms=(v,...f)=>{for(const k of f){const x=v[k];if(x&&typeof x.toMillis==="function")return x.toMillis();if(typeof x==="number")return x}return 0};
 function parse(id,v,ts){
   const ck=id+"|"+ts;let r=parsed.get(ck);
-  if(r===undefined){try{r=JSON.parse(v.payload)}catch(e){r=null}parsed.set(ck,r)}
+  if(r===undefined){try{r=tidy(JSON.parse(v.payload))}catch(e){r=null}parsed.set(ck,r)}
   return r;
 }
 /* Do this copy's balls add up to its innings scores? A copy published from a phone that only
@@ -1168,7 +1179,7 @@ function listen(name,map,tsFields){
     if(name==="team_squads"){
       onChannel(snap.docs.find(d=>d.id===CHANNEL)?.data());
       const l=JSON.stringify(snap.docs.find(d=>d.id===PLAYED)?.data().matches||{});
-      if(l!==JSON.stringify(lineups)){lineups=JSON.parse(l);if(view&&view.x&&view.tab==="team")renderMatch()}}
+      if(l!==lineupsRaw){lineupsRaw=l;lineups=JSON.parse(l);Object.values(lineups).forEach(t=>["a","b"].forEach(s=>{if(t&&t[s])t[s]=[...new Set(t[s].map(proper))]}));if(view&&view.x&&view.tab==="team")renderMatch()}}
     snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
     $("#err").innerHTML="";soon();
     if(name==="team_matches")got.team=true;if(name==="liveMatches"){got.live=true;renderLive()}maybeArchive();

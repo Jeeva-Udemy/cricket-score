@@ -1,6 +1,7 @@
 package com.example.cricketscorer.data
 
 import android.content.Context
+import com.example.cricketscorer.stats.NameCase
 
 /**
  * req #1: "it should show the batsman/bowler name in the dropdown just like we have for Squad
@@ -21,17 +22,18 @@ object RecentPlayersStore {
 
     fun getAll(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_NAMES, emptySet()) ?: emptySet()
+        // Older versions remembered names as typed: "RAVI" and "Ravi" are offered once.
+        return prefs.getStringSet(KEY_NAMES, emptySet()).orEmpty().map { NameCase.of(it) }.toSet()
     }
 
     /** Adds [names] to the remembered set (blank/duplicate entries are ignored). */
     fun addNames(context: Context, names: Collection<String>) {
-        val cleaned = names.map { it.trim() }.filter { it.isNotBlank() }
+        val cleaned = names.map { NameCase.of(it) }.filter { it.isNotBlank() }
         if (cleaned.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getStringSet(KEY_NAMES, emptySet()) ?: emptySet()
-        val merged = existing + cleaned
-        if (merged.size != existing.size) {
+        val merged = (existing.map { NameCase.of(it) } + cleaned).toSet()
+        if (merged != existing) {
             // getStringSet's returned set must never be mutated in place (SharedPreferences
             // contract) — always write back a fresh copy.
             prefs.edit().putStringSet(KEY_NAMES, merged).apply()

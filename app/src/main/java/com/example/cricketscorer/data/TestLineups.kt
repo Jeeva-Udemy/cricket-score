@@ -2,6 +2,7 @@ package com.example.cricketscorer.data
 
 import android.content.Context
 import com.example.cricketscorer.stats.Lineup
+import com.example.cricketscorer.stats.NameCase
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,7 +17,7 @@ object TestLineups {
     fun get(c: Context, matchId: Long): Lineup? = prefs(c).getString("$matchId", null)?.let { text ->
         runCatching {
             val json = JSONObject(text)
-            fun names(side: String) = json.getJSONArray(side).let { l -> (0 until l.length()).map { l.getString(it) } }
+            fun names(side: String) = json.getJSONArray(side).let { l -> (0 until l.length()).map { NameCase.of(l.getString(it)) }.distinct() }
             Lineup(names("a"), names("b"))
         }.getOrNull()
     }

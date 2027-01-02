@@ -111,6 +111,7 @@ object AppData {
         }
         if (TestMode.isAdmin(context)) followArchive()
         scope.launch {
+            runCatching { repository.tidyNames() }
             recalculate()
             update(force = false)
         }

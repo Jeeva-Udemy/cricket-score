@@ -74,7 +74,7 @@ internal fun TeamPlayersStep(viewModel: MatchSetupViewModel, modifier: Modifier 
         val exists = options.any { it.name.equals(typed, true) } || picks.any { it.name.equals(typed, true) }
 
         OutlinedTextField(
-            value = search, onValueChange = { search = capitalizeFirstLetter(it) }, placeholder = { Text("Search or add a new player") },
+            value = search, onValueChange = { search = capitalizeWords(it) }, placeholder = { Text("Search or add a new player") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             modifier = Modifier.fillMaxWidth().padding(horizontal = PagePadding)

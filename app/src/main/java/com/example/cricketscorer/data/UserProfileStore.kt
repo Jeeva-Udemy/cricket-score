@@ -1,6 +1,7 @@
 package com.example.cricketscorer.data
 
 import android.content.Context
+import com.example.cricketscorer.stats.NameCase
 import java.security.MessageDigest
 
 /** Team Sharing access levels (Share Data page). */
@@ -62,7 +63,7 @@ object UserProfileStore {
 
     fun save(c: Context, name: String, mobile: String, email: String) {
         prefs(c).edit()
-            .putString(KEY_NAME, name.trim())
+            .putString(KEY_NAME, NameCase.of(name))
             .putString(KEY_MOBILE, normalizeMobile(mobile))
             .putString(KEY_EMAIL, email.trim())
             .putBoolean(KEY_ONBOARDED, true)

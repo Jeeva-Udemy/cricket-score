@@ -132,7 +132,7 @@ internal fun UserDetailsForm(form: UserProfileStore.Profile, onChange: (UserProf
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = form.name,
-            onValueChange = { onChange(form.copy(name = capitalizeFirstLetter(it))) },
+            onValueChange = { onChange(form.copy(name = capitalizeWords(it))) },
             label = { Text("Your name") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),

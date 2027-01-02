@@ -3,6 +3,7 @@ package com.example.cricketscorer.sync
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.withTimeoutOrNull
+import com.example.cricketscorer.stats.NameCase
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.data.PlayerProfile
@@ -49,7 +50,7 @@ object PlayerProfileHub {
     /** Only the name and team; photo and details stay. */
     suspend fun rename(id: String, name: String, team: String) {
         profiles().document(id).set(
-            mapOf("name" to name, "team" to team, "updatedAtMillis" to System.currentTimeMillis(), "updatedAt" to FieldValue.serverTimestamp()),
+            mapOf("name" to NameCase.of(name), "team" to team, "updatedAtMillis" to System.currentTimeMillis(), "updatedAt" to FieldValue.serverTimestamp()),
             SetOptions.merge()
         ).await()
     }
@@ -73,7 +74,7 @@ object PlayerProfileHub {
     suspend fun saveMine(profile: PlayerProfile, photo: PhotoChange) {
         save(profile, photo)
         profiles().whereEqualTo("ownerMobile", profile.ownerMobile).get().await().documents
-            .filter { it.id != profile.id && (profile.id.isNotBlank() || it.getString("name") != profile.name || it.getString("team").orEmpty() != profile.team) }
+            .filter { it.id != profile.id && (profile.id.isNotBlank() || it.getString("name") != NameCase.of(profile.name) || it.getString("team").orEmpty() != profile.team) }
             .forEach { it.reference.set(mapOf("ownerMobile" to ""), SetOptions.merge()).await() }
     }
 
@@ -88,7 +89,7 @@ object PlayerProfileHub {
         batch.set(
             profiles().document(id),
             mapOf(
-                "name" to profile.name,
+                "name" to NameCase.of(profile.name),
                 "team" to profile.team,
                 "playingRole" to profile.playingRole,
                 "battingStyle" to profile.battingStyle,
@@ -119,7 +120,7 @@ object PlayerProfileHub {
     suspend fun photo(id: String): String? = photos().document(id).get().await().getString("jpeg")
 
     private fun DocumentSnapshot.toProfile(): PlayerProfile? {
-        val name = getString("name")?.takeIf { it.isNotBlank() } ?: return null
+        val name = getString("name")?.takeIf { it.isNotBlank() }?.let { NameCase.of(it) } ?: return null
         return PlayerProfile(
             id = id,
             name = name,

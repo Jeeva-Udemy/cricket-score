@@ -270,7 +270,7 @@ private fun AddMemberDialog(roles: List<TeamRole>, onDismiss: () -> Unit, onAdd:
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = name, onValueChange = { name = capitalizeFirstLetter(it) }, label = { Text("Name (optional)") },
+                    value = name, onValueChange = { name = capitalizeWords(it) }, label = { Text("Name (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 roles.forEach { r -> ChoiceRow(r.label, role == r, onClick = { role = r }, detail = r.explained()) }

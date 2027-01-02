@@ -12,6 +12,7 @@ import com.example.cricketscorer.data.TestMode
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.sync.AppData
 import com.example.cricketscorer.sync.TeamSyncManager
+import com.example.cricketscorer.stats.NameCase
 import com.example.cricketscorer.stats.PlayerIdentity
 import com.example.cricketscorer.stats.PlayerStatsCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,7 +145,7 @@ class PlayerStatsViewModel(
         target: PlayerStatsCalculator.PlayerCareerStats,
         finalName: String
     ) {
-        val name = PlayerIdentity.clean(finalName)
+        val name = NameCase.of(finalName)
         if (!_canMerge.value || name.isBlank() || selected.size < 2) return
         val now = System.currentTimeMillis()
         val rows = selected.mapNotNull { p ->

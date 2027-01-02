@@ -1,6 +1,7 @@
 package com.example.cricketscorer.sync
 
 import com.example.cricketscorer.stats.Lineup
+import com.example.cricketscorer.stats.NameCase
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -26,12 +27,14 @@ object MatchPlayersHub {
 
     /** Saves the teams of one match. In [cached] at once; the upload follows when there is internet. */
     fun save(matchKey: String, teamA: List<String>?, teamB: List<String>?): Task<Void> = ref().set(
-        mapOf("matches" to mapOf(matchKey to listOfNotNull(teamA?.let { "a" to it }, teamB?.let { "b" to it }).toMap())), SetOptions.merge()
+        mapOf("matches" to mapOf(matchKey to listOfNotNull(teamA?.let { "a" to tidy(it) }, teamB?.let { "b" to tidy(it) }).toMap())), SetOptions.merge()
     )
+
+    private fun tidy(names: List<String>) = names.map { NameCase.of(it) }.distinct()
 
     private fun parse(doc: DocumentSnapshot): Map<String, Lineup> =
         (doc.get("matches") as? Map<*, *>).orEmpty().entries.associate { (key, value) ->
-            fun names(side: String) = ((value as? Map<*, *>)?.get(side) as? List<*>)?.mapNotNull { it as? String }
+            fun names(side: String) = ((value as? Map<*, *>)?.get(side) as? List<*>)?.mapNotNull { it as? String }?.let { tidy(it) }
             key.toString() to Lineup(names("a"), names("b"))
         }
 }
