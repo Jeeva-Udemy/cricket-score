@@ -43,4 +43,19 @@ data class MatchEntity(
     /** [CloudDeviceIdStore] id of the phone that created the match. A phone holding a copy of
      *  someone else's match shows it view-only until it takes over the scoring. */
     val originDeviceId: String? = null
-)
+) {
+    /**
+     * Is this a copy of a match that another phone created? Matches from older app versions don't
+     * say who created them. Their copies are recognised by the id: [UniqueId] contains the time
+     * the row was made, which for a downloaded copy is later than the match itself.
+     */
+    fun isFromAnotherPhone(myDeviceId: String): Boolean = when {
+        originDeviceId != null -> originDeviceId != myDeviceId
+        matchId < FIRST_UNIQUE_ID -> false // numbered 1, 2, 3...: can't tell
+        else -> (matchId shr 10) - createdAt > 60_000L
+    }
+
+    private companion object {
+        const val FIRST_UNIQUE_ID = 1L shl 40
+    }
+}

@@ -148,6 +148,29 @@ class TeamSyncManager(
         }
     }
 
+    /**
+     * Another phone's match that isn't finished in the copy here: takes over the copy in the
+     * all-phones history when that is further on, so it doesn't stay "Not finished" on this phone.
+     * Never touches a match this phone scores. Never throws.
+     */
+    suspend fun updateUnfinishedCopies() {
+        val me = CloudDeviceIdStore.getDeviceId(context)
+        val oldest = System.currentTimeMillis() - 7 * 24 * 60 * 60_000L
+        runCatching { repository.getFullBackupSnapshot(BackupDataScope.MATCH).matches }.getOrDefault(emptyList())
+            .filter {
+                !it.isCompleted && !it.isTest && it.shareCode == null && it.createdAt > oldest &&
+                    it.isFromAnotherPhone(me) && !DeviceMatchRoleStore.isTakenOver(context, it.matchId)
+            }
+            .forEach { m ->
+                runCatching {
+                    val key = TeamHub.matchKey(m.createdAt, m.teamAName, m.teamBName)
+                    val newest = withTimeoutOrNull(15_000L) { MatchArchive.fetch(key) } ?: return@runCatching
+                    // Adds nothing unless it has more balls or is finished.
+                    repository.importSharedSnapshot(newest, BackupDataScope.MATCH)
+                }
+            }
+    }
+
     private suspend fun archiveLocked(
         match: com.example.cricketscorer.data.MatchEntity,
         innings: List<com.example.cricketscorer.data.InningsEntity>,

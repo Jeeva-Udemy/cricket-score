@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.sync.CloudSync
+import com.example.cricketscorer.sync.TeamHub
 import com.example.cricketscorer.ui.theme.cricket
 import com.example.cricketscorer.viewmodel.HomeViewModel
 
@@ -100,11 +101,16 @@ fun HomeScreen(
     }
 
     val current = remember(matches) {
-        matches.filter { !it.isCompleted && System.currentTimeMillis() - it.createdAt < IN_PROGRESS_MS }.maxByOrNull { it.createdAt }
+        matches.filter { !it.isCompleted && viewModel.takesPartIn(it) && System.currentTimeMillis() - it.createdAt < IN_PROGRESS_MS }.maxByOrNull { it.createdAt }
     }
     val recent = remember(matches) { matches.filter { it.isCompleted }.sortedByDescending { it.createdAt }.take(3) }
     // The match being scored here is already the big card.
-    val others = remember(liveMatches, current) { liveMatches.filter { it.code != current?.liveCode && it.code != current?.shareCode }.take(3) }
+    val others = remember(liveMatches, current) {
+        val key = current?.let { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
+        liveMatches.filter {
+            if (it.matchKey != null) it.matchKey != key else it.code != current?.liveCode && it.code != current?.shareCode
+        }.take(3)
+    }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         RefreshBox(refreshing = refreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.padding(padding)) {

@@ -8,6 +8,7 @@ import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.UserProfileStore
 import com.example.cricketscorer.stats.AllMatchesMerger
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -191,6 +192,39 @@ object MatchArchive {
             onUpdate(snap.documents.mapNotNull { it.toEntry() }.sortedByDescending { it.createdAt })
         }
 
+    /** How far a match is, for the live list (stats/LivePicker.kt). */
+    data class Status(
+        val key: String,
+        val deleted: Boolean,
+        val isCompleted: Boolean,
+        val innings: List<CloudSync.LiveInnings>,
+        /** Phone the copy is from; blank when an Admin's phone collected it. */
+        val deviceId: String,
+        /** Live code it was collected from; blank otherwise. */
+        val liveCode: String,
+        val updatedAtMs: Long
+    )
+
+    /** Follows only the matches in [keys] (at most 30 at a time, a Firestore limit). */
+    fun listenStatus(keys: Set<String>, onUpdate: (List<Status>) -> Unit, onError: (Exception) -> Unit): ListenerRegistration =
+        index().whereIn(FieldPath.documentId(), keys.sortedDescending().take(30)).addSnapshotListener { snap, error ->
+            if (error != null) { onError(error); return@addSnapshotListener }
+            if (snap == null) return@addSnapshotListener
+            onUpdate(snap.documents.map { d ->
+                val from = d.getString("deviceId").orEmpty()
+                val collected = from.startsWith(COLLECTED)
+                Status(
+                    key = d.id,
+                    deleted = d.getBoolean("deleted") ?: false,
+                    isCompleted = d.getBoolean("isCompleted") ?: false,
+                    innings = d.liveInnings(),
+                    deviceId = if (collected) "" else from,
+                    liveCode = if (collected) from.removePrefix(COLLECTED) else "",
+                    updatedAtMs = d.getLong("updatedAtMillis") ?: 0L
+                )
+            })
+        }
+
     suspend fun fetch(key: String): BackupSnapshot? =
         payload(key)?.let { json -> withContext(Dispatchers.Default) { BackupSerializer.fromJson(json) } }
 
@@ -231,6 +265,17 @@ object MatchArchive {
     }
 
     @Suppress("UNCHECKED_CAST")
+    private fun DocumentSnapshot.liveInnings(): List<CloudSync.LiveInnings> = (get("innings") as? List<Map<String, Any?>>).orEmpty().map {
+        CloudSync.LiveInnings(
+            number = (it["number"] as? Number)?.toInt() ?: 1,
+            team = it["team"] as? String ?: "",
+            runs = (it["runs"] as? Number)?.toInt() ?: 0,
+            wickets = (it["wickets"] as? Number)?.toInt() ?: 0,
+            overs = it["overs"] as? String ?: "0.0",
+            isSuperOver = it["superOver"] as? Boolean ?: false
+        )
+    }
+
     private fun DocumentSnapshot.toEntry(): Entry? {
         val a = getString("teamA") ?: return null // also skips "deleted" markers
         val b = getString("teamB") ?: return null
@@ -242,16 +287,7 @@ object MatchArchive {
             createdAt = getLong("createdAt") ?: 0L,
             isCompleted = getBoolean("isCompleted") ?: false,
             result = getString("result"),
-            innings = (get("innings") as? List<Map<String, Any?>>).orEmpty().map {
-                CloudSync.LiveInnings(
-                    number = (it["number"] as? Number)?.toInt() ?: 1,
-                    team = it["team"] as? String ?: "",
-                    runs = (it["runs"] as? Number)?.toInt() ?: 0,
-                    wickets = (it["wickets"] as? Number)?.toInt() ?: 0,
-                    overs = it["overs"] as? String ?: "0.0",
-                    isSuperOver = it["superOver"] as? Boolean ?: false
-                )
-            },
+            innings = liveInnings(),
             isShared = getBoolean("isShared") ?: false,
             enteredBy = getString("enteredBy").orEmpty(),
             uploadedByName = getString("uploadedByName").orEmpty(),

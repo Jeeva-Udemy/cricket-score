@@ -250,7 +250,12 @@ object CloudSync {
         val bowler: String,
         val target: Int?,
         val recentBalls: List<String>,
-        val updatedAtMs: Long
+        val updatedAtMs: Long,
+        /** [TeamHub.matchKey]: the same for every phone's entry of one match. Null = written by an
+         *  older app version, see [fetchMatchKey]. */
+        val matchKey: String? = null,
+        /** Phone that wrote the entry. */
+        val deviceId: String = ""
     )
 
     private fun ballLabel(b: com.example.cricketscorer.data.BallEventEntity): String = when {
@@ -272,6 +277,7 @@ object CloudSync {
                 .sortedBy { it.ballId }.map { ballLabel(it) }
         } ?: emptyList()
         val data = mapOf(
+            "matchKey" to TeamHub.matchKey(match.createdAt, match.teamAName, match.teamBName),
             "teamA" to match.teamAName,
             "teamB" to match.teamBName,
             "totalOvers" to match.totalOvers,
@@ -325,14 +331,17 @@ object CloudSync {
             bowler = getString("bowler").orEmpty(),
             target = getLong("target")?.toInt(),
             recentBalls = (get("recentBalls") as? List<String>).orEmpty(),
-            updatedAtMs = getTimestamp(FIELD_UPDATED_AT)?.toDate()?.time ?: System.currentTimeMillis()
+            updatedAtMs = getTimestamp(FIELD_UPDATED_AT)?.toDate()?.time ?: System.currentTimeMillis(),
+            matchKey = getString("matchKey"),
+            deviceId = getString(FIELD_UPDATED_BY).orEmpty()
         )
     }
 
     /**
-     * Streams every match currently being played (any phone, any room), newest first. Listens
-     * to the whole small summary collection and filters client-side, so no Firestore index is
-     * needed. Completed or stale (> [LIVE_WINDOW_MS]) matches are dropped.
+     * Streams every live entry (any phone, any room), newest first. Listens to the whole small
+     * summary collection and filters client-side, so no Firestore index is needed. Stale entries
+     * (> [LIVE_WINDOW_MS]) are dropped. Finished ones are included: they tell that other phones'
+     * entries of the same match are out of date (see LiveMatchesViewModel).
      */
     fun listenLiveMatches(
         onUpdate: (List<LiveMatchSummary>) -> Unit,
@@ -347,11 +356,15 @@ object CloudSync {
                 val cutoff = System.currentTimeMillis() - LIVE_WINDOW_MS
                 onUpdate(
                     snap.documents.mapNotNull { it.toLiveSummary() }
-                        .filter { !it.isCompleted && it.updatedAtMs >= cutoff }
+                        .filter { it.updatedAtMs >= cutoff }
                         .sortedByDescending { it.updatedAtMs }
                 )
             }
     }
+
+    /** Which match is live at [code], for entries that don't say so themselves. */
+    suspend fun fetchMatchKey(code: String): String? =
+        fetchSnapshot(code)?.matches?.firstOrNull()?.let { TeamHub.matchKey(it.createdAt, it.teamAName, it.teamBName) }
 
     /** One-off fetch, used when a device first joins a shared match by code. */
     suspend fun fetchSnapshot(shareCode: String): BackupSnapshot? {

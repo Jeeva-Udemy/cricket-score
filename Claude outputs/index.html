@@ -316,7 +316,7 @@ const LIVE_MS=12*3600*1000;
    with a TEST label. They never count in Dashboard or Players. */
 const isTestCode=c=>/^TEST/.test(c)&&c.length>=8;
 let testDocs=[],testUnsub=null,testMatches=[],testUnsub2=null;
-let liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null,loaded=false;
+let liveRead=false,liveDocs=[],matches=[],merges=[],sortBy="r",unsubDetail=null,loaded=false;
 
 /* ---------- tabs ---------- */
 const titles={live:"Live Matches",hist:"Match History",dash:"Dashboard",rank:"Players"};
@@ -579,9 +579,36 @@ function pace(d){
   if(d.target&&need>0&&left>0)return `<div class="who">Need <b>${need}</b> from <b>${left}</b> balls · CRR ${crr} · RRR <b>${(need*6/left).toFixed(2)}</b></div>`;
   return `<div class="who">CRR <b>${crr}</b></div>`;
 }
+/* Several phones can have a live entry for one match: the one scoring it, and phones that only hold
+   a copy. Each match is shown once, with the copy that is furthest on, and not at all once any phone
+   has finished it. Same rules as the app's stats/LivePicker.kt: change one only with the other. */
+const ballsOf=o=>{const [a,b]=String(o).split(".").map(Number);return (a||0)*6+(b||0)};
+const liveSum=(d,f)=>(d.innings||[]).reduce((a,i)=>a+(Number(f(i))||0),0);
+const further=(a,b)=>(a.innings||[]).length-(b.innings||[]).length||liveSum(a,i=>ballsOf(i.overs))-liveSum(b,i=>ballsOf(i.overs))
+  ||liveSum(a,i=>i.runs)-liveSum(b,i=>i.runs)||liveSum(a,i=>i.wickets)-liveSum(b,i=>i.wickets);
+/* going on after that one had finished: a Super Over, or its own phone undid the last ball */
+const goesOnAfter=(l,d)=>further(l,d)>0||(l.ms>d.ms&&(l.id===d.id||(!!l.updatedBy&&l.updatedBy===d.updatedBy)));
+function pickLive(copies,archived,deleted){
+  const done=[...copies,...archived].filter(d=>d.isCompleted),best=new Map();
+  copies.filter(c=>!c.isCompleted&&!deleted.has(c.key)&&done.every(d=>d.key!==c.key||goesOnAfter(c,d))).forEach(c=>{
+    const o=best.get(c.key);if(!o||(further(c,o)||c.ms-o.ms)>0)best.set(c.key,c)});
+  return [...best.values()].sort((a,b)=>b.ms-a.ms);
+}
+/* Entries from older app versions don't say which match they are: the match itself does. */
+function liveKey(d){
+  if(d.matchKey)return d.matchKey;
+  const e=src.live.get(d.id),m=e&&parse("l"+d.id,e.v,e.ts)?.matches?.[0];
+  return m?appKey(m):d.id;
+}
+/* Waits for those matches and the history, so a finished match doesn't show up first; not forever. */
+let liveWaited=false;setTimeout(()=>{liveWaited=true;renderLive()},6000);
 function renderLive(){
-  const now=Date.now();
-  const list=[...liveDocs,...(isAdmin?testDocs:[])].filter(d=>!d.isCompleted&&now-d.ms<LIVE_MS).sort((a,b)=>b.ms-a.ms);
+  if(!liveRead||(!liveWaited&&!(got.live&&archIdx)))return;
+  const now=Date.now(),fresh=l=>l.filter(d=>now-d.ms<LIVE_MS);
+  const copies=fresh(liveDocs).map(d=>({...d,key:liveKey(d)}));
+  const arch=(archIdx||[]).filter(e=>!e.deleted).map(e=>{const from=String(e.deviceId||""),c=from.startsWith("cloud:");
+    return {...e,key:e.k,id:c?from.slice(6):"",updatedBy:c?"":from,ms:e.updatedAtMillis||0}});
+  const list=[...pickLive(copies,arch,src.gone),...(isAdmin?fresh(testDocs).filter(d=>!d.isCompleted):[])].sort((a,b)=>b.ms-a.ms);
   $("#livePip").hidden=!list.length;
   $("#liveList").innerHTML=list.length?list.map(d=>{
     const rows=(d.innings||[]).map(i=>`<div class="row"><span class="tm">${esc(i.team)}${i.superOver?" (SO)":""}</span><span><span class="num sc">${i.runs}/${i.wickets}</span><span class="ov">${esc(i.overs)} ov</span></span></div>`).join("")||`<div class="row"><span class="tm">${esc(d.teamA)} v ${esc(d.teamB)}</span></div>`;
@@ -606,7 +633,7 @@ function followTests(){
     renderHist()},e=>console.warn("test matches:",e.message));
 }
 onSnapshot(collection(db,"live_scores"),snap=>{
-  liveDocs=snap.docs.map(liveRow);
+  liveDocs=snap.docs.map(liveRow);liveRead=true;
   renderLive();
 },fail);
 setInterval(renderLive,30000);
@@ -1128,6 +1155,7 @@ onSnapshot(collection(db,"match_index"),snap=>{
   archIdx=snap.docs.map(d=>({k:d.id,...d.data()}));
   src.gone=new Set(archIdx.filter(e=>e.deleted).map(e=>e.k));
   src.gone.forEach(k=>src.arch.delete(k));
+  renderLive();
   clearTimeout(arT);arT=setTimeout(loadArchive,400);
 },e=>console.warn("match index:",e.message)); /* older Firestore rules: the page still shows the team's matches */
 const got={team:false,live:false};let archAsked=false;
@@ -1143,7 +1171,7 @@ function listen(name,map,tsFields){
       if(l!==JSON.stringify(lineups)){lineups=JSON.parse(l);if(view&&view.x&&view.tab==="team")renderMatch()}}
     snap.docs.forEach(d=>{const v=d.data();if(typeof v.payload==="string")map.set(d.id,{v,ts:ms(v,...tsFields)||Date.now()})});
     $("#err").innerHTML="";soon();
-    if(name==="team_matches")got.team=true;if(name==="liveMatches")got.live=true;maybeArchive();
+    if(name==="team_matches")got.team=true;if(name==="liveMatches"){got.live=true;renderLive()}maybeArchive();
   },fail);
 }
 function load(){ /* Refresh button: re-run the merge; listeners already deliver server updates */

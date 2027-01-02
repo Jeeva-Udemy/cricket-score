@@ -130,7 +130,7 @@ data class ScoringUiState(
 
     /** This is a copy of a match another phone created (downloaded by Team Sharing). */
     private val isOtherPhonesMatch: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        match?.originDeviceId?.let { it != myDeviceId } ?: false
+        match?.isFromAnotherPhone(myDeviceId) == true
     }
 
     /** True when more than one phone is involved with this match — then only one of them may

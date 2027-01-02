@@ -137,6 +137,11 @@ much larger project)
 - Follow-on, DLS/rain rules, and super overs are not implemented.
 
 ## Recent changes
+- **Each live match shows once, and goes away when it ends** - phones that only held a copy of a match had their
+  own live entry, which nobody ever finished. App and web page now show one entry per match, the copy that is
+  furthest on, and none once any phone has finished it (`stats/LivePicker.kt`, `pickLive` in index.html; change
+  both together). A copy no longer writes a live entry (`MatchEntity.isFromAnotherPhone`) and isn't offered as
+  "Continue scoring" on Home; "Score from this phone" still takes a match over.
 - **Choose which branch the web page offers** (Admin: log in on the web page, then "Get the app"). Every branch
   build is a GitHub release, `build-<branch>` for all but main; the choice is `team_squads/app_channel`. Upload
   `index.html` and `manifest.json` to the web page's repo. Android never installs a lower version over a

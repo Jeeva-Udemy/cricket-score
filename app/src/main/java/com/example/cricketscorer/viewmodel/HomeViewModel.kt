@@ -19,6 +19,7 @@ import com.example.cricketscorer.data.BackupDataScope
 import com.example.cricketscorer.data.BackupSnapshot
 import com.example.cricketscorer.data.BackupStatusStore
 import com.example.cricketscorer.data.CricketRepository
+import com.example.cricketscorer.data.DeviceMatchRoleStore
 import com.example.cricketscorer.data.MatchEntity
 import com.example.cricketscorer.backup.ShareUtils
 import com.example.cricketscorer.data.RecentPlayersStore
@@ -204,6 +205,7 @@ class HomeViewModel(
             val manager = TeamSyncManager(repository, appContext)
             if (_isAdmin.value) runCatching { manager.collectFromCloud() }
             runCatching { manager.archiveChanged() }
+            manager.updateUnfinishedCopies()
         }
     }
 
@@ -350,7 +352,11 @@ class HomeViewModel(
 
     /** This match was started on this phone, so scoring can go on here. */
     fun isScoredHere(match: MatchEntity): Boolean =
-        match.originDeviceId == null || match.originDeviceId == CloudDeviceIdStore.getDeviceId(appContext)
+        !match.isFromAnotherPhone(CloudDeviceIdStore.getDeviceId(appContext)) || DeviceMatchRoleStore.isTakenOver(appContext, match.matchId)
+
+    /** This phone scores the match, alone or as one of the two phones of a shared match. Any other
+     *  unfinished match here is only a copy: Home shows it under "Live now", with the live score. */
+    fun takesPartIn(match: MatchEntity): Boolean = match.shareCode != null || isScoredHere(match)
 
     // ---------- Share Data (teammate onboarding) ----------
     // A teammate who installs the app fresh has no squads or matches. "Share Data" writes a
